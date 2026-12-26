@@ -33,7 +33,7 @@ namespace SoloJuego
 
         public Ventana()
         {
-            Text = "Solo Juego 0.1";
+            Text = "Solo Juego 0.2";
             ClientSize = new Size(900, 620);
             MinimumSize = new Size(916, 659);
             Font = new Font("Segoe UI", 9F);
@@ -187,7 +187,7 @@ namespace SoloJuego
 
         void AgregarJuego(object s, EventArgs e)
         {
-            using (OpenFileDialog d = new OpenFileDialog { Filter = "Programas (*.exe)|*.exe", Title = "Elige el .exe del juego" })
+            using (OpenFileDialog d = new OpenFileDialog { Filter = "Juegos (*.exe;*.bat;*.cmd)|*.exe;*.bat;*.cmd", Title = "Elige el .exe o .bat del juego" })
             {
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 if (!juegos.Items.Contains(d.FileName)) juegos.Items.Add(d.FileName);

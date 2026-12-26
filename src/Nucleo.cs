@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Management;
 using System.Runtime.InteropServices;
 using System.ServiceProcess;
 using System.Text;
@@ -157,18 +158,81 @@ namespace SoloJuego
             return d.Values.OrderByDescending(x => x.Memoria).ToList();
         }
 
+        static bool EsScript(string ruta)
+        {
+            return ruta.EndsWith(".bat", StringComparison.OrdinalIgnoreCase)
+                || ruta.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Herramientas y lanzadores que un .bat puede nombrar y que no son el juego.
+        static readonly string[] NoSonJuego = {
+            "cmd", "powershell", "pwsh", "taskkill", "tasklist", "timeout", "ping", "reg", "sc", "net",
+            "explorer", "conhost", "find", "findstr", "where", "xcopy", "robocopy", "powercfg", "schtasks",
+            "steam", "EpicGamesLauncher", "Battle.net", "EADesktop", "upc", "GalaxyClient",
+            "RiotClientServices", "MSIAfterburner", "RTSS"
+        };
+
+        // Nombres de proceso que corresponden a un juego de la lista.
+        public static List<string> NombresDe(string rutaJuego)
+        {
+            if (!EsScript(rutaJuego))
+                return new List<string> { Path.GetFileNameWithoutExtension(rutaJuego) };
+
+            // En un .bat se buscan los .exe que menciona (y java/javaw, para Minecraft).
+            List<string> nombres = new List<string>();
+            try
+            {
+                foreach (string cruda in File.ReadAllLines(rutaJuego, Encoding.Default))
+                {
+                    string l = cruda.Trim().TrimStart('@');
+                    if (l.StartsWith("::") || l.StartsWith("rem ", StringComparison.OrdinalIgnoreCase)) continue;
+                    foreach (Match m in Regex.Matches(l, "\"([^\"]*?\\.exe)\"", RegexOptions.IgnoreCase))
+                        nombres.Add(m.Groups[1].Value);
+                    string resto = Regex.Replace(l, "\"[^\"]*\"", " ");
+                    foreach (Match m in Regex.Matches(resto, @"[^\s=&|<>()]+\.exe|(?<![\w.\\-])javaw?(?![\w.\\-])", RegexOptions.IgnoreCase))
+                        nombres.Add(m.Value);
+                }
+            }
+            catch (IOException) { }
+            return nombres
+                .Select(x => x.Substring(x.LastIndexOfAny(new char[] { '\\', '/' }) + 1))
+                .Select(x => x.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? x.Substring(0, x.Length - 4) : x)
+                .Where(x => x.Length > 0 && x.IndexOf('%') < 0 && !NoSonJuego.Contains(x, StringComparer.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        // ¿Hay una consola ejecutando este .bat?
+        static bool ScriptEnMarcha(string ruta)
+        {
+            try
+            {
+                using (ManagementObjectSearcher s = new ManagementObjectSearcher(
+                    "SELECT CommandLine FROM Win32_Process WHERE Name='cmd.exe'"))
+                    foreach (ManagementObject o in s.Get())
+                    {
+                        string linea = o["CommandLine"] as string;
+                        if (linea != null && linea.IndexOf(ruta, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+                    }
+            }
+            catch { }
+            return false;
+        }
+
         public static bool EstaAbierto(string rutaJuego)
         {
-            return Process.GetProcessesByName(Path.GetFileNameWithoutExtension(rutaJuego)).Length > 0;
+            if (NombresDe(rutaJuego).Any(n => Process.GetProcessesByName(n).Length > 0)) return true;
+            return EsScript(rutaJuego) && ScriptEnMarcha(rutaJuego);
         }
 
         public static void PonerPrioridad(string rutaJuego)
         {
-            foreach (Process p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(rutaJuego)))
-            {
-                try { if (p.PriorityClass != ProcessPriorityClass.High) p.PriorityClass = ProcessPriorityClass.High; }
-                catch { } // algunos anticheat no lo permiten
-            }
+            foreach (string nombre in NombresDe(rutaJuego))
+                foreach (Process p in Process.GetProcessesByName(nombre))
+                {
+                    try { if (p.PriorityClass != ProcessPriorityClass.High) p.PriorityClass = ProcessPriorityClass.High; }
+                    catch { } // algunos anticheat no lo permiten
+                }
         }
 
         // Se abre a través del Explorador para que NO herede permisos de administrador.
@@ -226,7 +290,7 @@ namespace SoloJuego
             foreach (Programa_ x in ProgramasAbiertos())
             {
                 if (!a.DebeCerrar(x.Nombre)) continue;
-                if (a.Juegos.Any(j => string.Equals(Path.GetFileNameWithoutExtension(j), x.Nombre, StringComparison.OrdinalIgnoreCase))) continue;
+                if (a.Juegos.Any(j => NombresDe(j).Contains(x.Nombre, StringComparer.OrdinalIgnoreCase))) continue;
                 Cerrar(x.Nombre, log);
             }
 

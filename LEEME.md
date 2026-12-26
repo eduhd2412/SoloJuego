@@ -1,4 +1,4 @@
-# Solo Juego 0.1 (versión de prueba)
+# Solo Juego 0.2 (versión de prueba)
 
 Cierra lo que no hace falta mientras juegas y lo devuelve al terminar. Gratis, sin publicidad y sin recolectar datos.
 
@@ -6,10 +6,13 @@ Cierra lo que no hace falta mientras juegas y lo devuelve al terminar. Gratis, s
 1. Extrae el ZIP en una carpeta fija (no lo ejecutes dentro del ZIP).
 2. Abre `SoloJuego.exe` y acepta el permiso de administrador.
    - Windows puede mostrar "Windows protegió su PC" porque el programa no está firmado. Si prefieres compilarlo tú, ejecuta `compilar.bat`: usa el compilador que ya trae Windows.
-3. **Agregar juego…** y elige el `.exe` del juego (el del juego, no el del lanzador). Minecraft Java es `javaw.exe`.
+3. **Agregar juego…** y elige el `.exe` o `.bat` del juego (el del juego, no el del lanzador). Minecraft Java es `javaw.exe`.
 4. Revisa la lista de programas y marca los que quieres cerrar. Se recuerda para la próxima.
 5. Pulsa **Jugar**, o abre el juego como siempre con la opción de detección activada y el programa abierto.
 6. Al cerrar el juego, todo se restaura solo. También está el botón **Restaurar todo**.
+
+## Juegos con .bat
+El juego se da por abierto mientras la consola del `.bat` siga abierta o esté en marcha algún `.exe` que el `.bat` mencione (también `java` y `javaw`). Si el `.bat` abre el juego de forma indirecta (por ejemplo, con un enlace de Steam) y se cierra enseguida, agrega también el `.exe` del juego.
 
 ## Qué hace
 - Cambia al plan de energía de alto rendimiento.
