@@ -1,0 +1,374 @@
+// Solo Juego - lógica: qué se cierra, cómo se guarda y cómo se restaura.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.ServiceProcess;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+
+namespace SoloJuego
+{
+    public class Programa_
+    {
+        public string Nombre;
+        public long Memoria;
+        public int Cantidad;
+    }
+
+    public class Ajustes
+    {
+        public List<string> Juegos = new List<string>();
+        public HashSet<string> Cerrar = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> NoCerrar = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> Servicios = new HashSet<string>(Nucleo.ServiciosPorDefecto, StringComparer.OrdinalIgnoreCase);
+        public bool Plan = true, Prioridad = true, Automatico = true;
+
+        static string Ruta { get { return Path.Combine(Nucleo.Carpeta, "ajustes.txt"); } }
+
+        public bool DebeCerrar(string nombre)
+        {
+            if (Cerrar.Contains(nombre)) return true;
+            if (NoCerrar.Contains(nombre)) return false;
+            return Nucleo.MarcadosPorDefecto.Contains(nombre);
+        }
+
+        public static Ajustes Cargar()
+        {
+            Ajustes a = new Ajustes();
+            if (!File.Exists(Ruta)) return a;
+            a.Servicios.Clear();
+            foreach (string linea in File.ReadAllLines(Ruta, Encoding.UTF8))
+            {
+                int i = linea.IndexOf('|');
+                if (i < 0) continue;
+                string clave = linea.Substring(0, i), valor = linea.Substring(i + 1);
+                if (clave == "juego") a.Juegos.Add(valor);
+                else if (clave == "cerrar") a.Cerrar.Add(valor);
+                else if (clave == "nocerrar") a.NoCerrar.Add(valor);
+                else if (clave == "servicio") a.Servicios.Add(valor);
+                else if (clave == "plan") a.Plan = valor == "1";
+                else if (clave == "prioridad") a.Prioridad = valor == "1";
+                else if (clave == "automatico") a.Automatico = valor == "1";
+            }
+            return a;
+        }
+
+        public void Guardar()
+        {
+            List<string> l = new List<string>();
+            foreach (string j in Juegos) l.Add("juego|" + j);
+            foreach (string c in Cerrar) l.Add("cerrar|" + c);
+            foreach (string c in NoCerrar) l.Add("nocerrar|" + c);
+            foreach (string s in Servicios) l.Add("servicio|" + s);
+            l.Add("plan|" + (Plan ? "1" : "0"));
+            l.Add("prioridad|" + (Prioridad ? "1" : "0"));
+            l.Add("automatico|" + (Automatico ? "1" : "0"));
+            Directory.CreateDirectory(Nucleo.Carpeta);
+            File.WriteAllLines(Ruta, l.ToArray(), Encoding.UTF8);
+        }
+    }
+
+    public static class Nucleo
+    {
+        public static string Carpeta = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SoloJuego");
+
+        static string RutaEstado { get { return Path.Combine(Carpeta, "estado.txt"); } }
+        public static bool HayEstado { get { return File.Exists(RutaEstado); } }
+
+        const string Tarea = "SoloJuegoRestaurar";
+        const string PlanAltoRendimiento = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
+
+        // Servicios que se pueden detener. No se cambia su tipo de inicio.
+        public static readonly string[][] ServiciosDisponibles = new string[][] {
+            new string[] { "WSearch", "Búsqueda de Windows (indexado)" },
+            new string[] { "SysMain", "SysMain (precarga de programas)" },
+            new string[] { "wuauserv", "Windows Update" },
+            new string[] { "BITS", "Descargas en segundo plano (BITS)" },
+            new string[] { "DoSvc", "Optimización de distribución" },
+            new string[] { "DiagTrack", "Telemetría de Windows" },
+            new string[] { "Spooler", "Cola de impresión (si no vas a imprimir)" }
+        };
+        public static readonly string[] ServiciosPorDefecto = { "WSearch", "SysMain", "wuauserv", "BITS", "DoSvc" };
+
+        public static readonly HashSet<string> MarcadosPorDefecto = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+            "OneDrive", "Teams", "ms-teams", "Skype", "Dropbox", "GoogleDriveFS", "CCleaner64",
+            "GoogleUpdate", "MicrosoftEdgeUpdate", "AdobeARM", "Creative Cloud"
+        };
+
+        // Nunca aparecen en la lista: sistema, video, audio, antivirus, anticheat y lanzadores de juegos.
+        static readonly string[] Protegidos = {
+            "SoloJuego", "explorer", "dwm", "csrss", "winlogon", "wininit", "services", "lsass", "svchost",
+            "smss", "fontdrvhost", "sihost", "ctfmon", "taskhostw", "conhost", "audiodg", "RuntimeBroker",
+            "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "TextInputHost", "ApplicationFrameHost",
+            "RadeonSoftware", "AMDRSServ", "amddvr", "amdow", "atiesrxx", "atieclxx", "cncmd", "MSIAfterburner",
+            "RTSS", "RTSSHooksLoader64", "EncoderServer", "nvcontainer",
+            "steam", "steamwebhelper", "steamservice", "GameOverlayUI", "EpicGamesLauncher", "EpicWebHelper",
+            "Battle.net", "Agent", "EADesktop", "EABackgroundService", "upc", "UbisoftConnect", "UplayWebCore",
+            "RiotClientServices", "GalaxyClient", "Launcher", "LauncherPatcher", "SocialClubHelper",
+            "MinecraftLauncher", "java", "javaw", "XboxPcApp", "GameBar", "gamingservices"
+        };
+        static readonly string[] PrefijosProtegidos = {
+            "MsMpEng", "NisSrv", "SecurityHealth", "avast", "avg", "avp", "mbam", "ekrn", "egui", "bdagent",
+            "bdservicehost", "mcafee", "mcshield", "norton", "EasyAntiCheat", "BEService", "vgc", "vgtray",
+            "FACEIT", "Rtk", "Nahimic", "voicemeeter", "amd", "Radeon", "nvidia"
+        };
+        static readonly string[] CarpetasProtegidas = {
+            @"\AMD\", @"\NVIDIA", @"\Realtek\", @"\Windows Defender", @"\EasyAntiCheat", @"\Riot Vanguard\"
+        };
+
+        public static bool EsProtegido(string nombre, string ruta)
+        {
+            if (Protegidos.Contains(nombre, StringComparer.OrdinalIgnoreCase)) return true;
+            if (PrefijosProtegidos.Any(p => nombre.StartsWith(p, StringComparison.OrdinalIgnoreCase))) return true;
+            if (CarpetasProtegidas.Any(c => ruta.IndexOf(c, StringComparison.OrdinalIgnoreCase) >= 0)) return true;
+            string win = Environment.GetEnvironmentVariable("SystemRoot");
+            return !string.IsNullOrEmpty(win) && ruta.StartsWith(win + "\\", StringComparison.OrdinalIgnoreCase);
+        }
+
+        static string RutaDe(Process p)
+        {
+            try { return p.MainModule.FileName; } catch { return null; }
+        }
+
+        public static List<Programa_> ProgramasAbiertos()
+        {
+            Dictionary<string, Programa_> d = new Dictionary<string, Programa_>(StringComparer.OrdinalIgnoreCase);
+            int sesion = Process.GetCurrentProcess().SessionId, yo = Process.GetCurrentProcess().Id;
+            foreach (Process p in Process.GetProcesses())
+            {
+                try
+                {
+                    if (p.Id == yo || p.SessionId != sesion) continue;
+                    string ruta = RutaDe(p);
+                    if (ruta == null || EsProtegido(p.ProcessName, ruta)) continue;
+                    Programa_ x;
+                    if (!d.TryGetValue(p.ProcessName, out x))
+                        d[p.ProcessName] = x = new Programa_ { Nombre = p.ProcessName };
+                    x.Memoria += p.WorkingSet64;
+                    x.Cantidad++;
+                }
+                catch { }
+            }
+            return d.Values.OrderByDescending(x => x.Memoria).ToList();
+        }
+
+        public static bool EstaAbierto(string rutaJuego)
+        {
+            return Process.GetProcessesByName(Path.GetFileNameWithoutExtension(rutaJuego)).Length > 0;
+        }
+
+        public static void PonerPrioridad(string rutaJuego)
+        {
+            foreach (Process p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(rutaJuego)))
+            {
+                try { if (p.PriorityClass != ProcessPriorityClass.High) p.PriorityClass = ProcessPriorityClass.High; }
+                catch { } // algunos anticheat no lo permiten
+            }
+        }
+
+        // Se abre a través del Explorador para que NO herede permisos de administrador.
+        public static void Abrir(string ruta)
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", "\"" + ruta + "\"") { UseShellExecute = false });
+        }
+
+        static string Ejecutar(string exe, string args)
+        {
+            ProcessStartInfo i = new ProcessStartInfo(exe, args) {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+            using (Process p = Process.Start(i))
+            {
+                string salida = p.StandardOutput.ReadToEnd();
+                p.WaitForExit();
+                if (p.ExitCode != 0) throw new Exception(exe + " devolvió " + p.ExitCode);
+                return salida;
+            }
+        }
+
+        static void Anotar(string linea)
+        {
+            Directory.CreateDirectory(Carpeta);
+            File.AppendAllText(RutaEstado, linea + Environment.NewLine, Encoding.UTF8);
+        }
+
+        public static void Activar(Ajustes a, Action<string> log)
+        {
+            if (HayEstado) { log("El modo juego ya está activo."); return; }
+            Anotar("arranque|" + HoraArranque());
+
+            try
+            {
+                string exe = Process.GetCurrentProcess().MainModule.FileName;
+                Ejecutar("schtasks.exe", "/create /f /tn " + Tarea + " /sc onlogon /rl highest /tr \"\\\"" + exe + "\\\" --restaurar\"");
+            }
+            catch (Exception e) { log("Aviso: no se creó la restauración al iniciar sesión (" + e.Message + ")"); }
+
+            if (a.Plan)
+            {
+                try
+                {
+                    Match m = Regex.Match(Ejecutar("powercfg.exe", "/getactivescheme"), @"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
+                    if (m.Success)
+                    {
+                        Anotar("plan|" + m.Value);
+                        Ejecutar("powercfg.exe", "/setactive " + PlanAltoRendimiento);
+                        log("Plan de energía: alto rendimiento");
+                    }
+                }
+                catch (Exception e) { log("No se cambió el plan de energía: " + e.Message); }
+            }
+
+            foreach (Programa_ x in ProgramasAbiertos())
+            {
+                if (!a.DebeCerrar(x.Nombre)) continue;
+                if (a.Juegos.Any(j => string.Equals(Path.GetFileNameWithoutExtension(j), x.Nombre, StringComparison.OrdinalIgnoreCase))) continue;
+                Cerrar(x.Nombre, log);
+            }
+
+            foreach (string[] s in ServiciosDisponibles)
+                if (a.Servicios.Contains(s[0])) Detener(s[0], log);
+        }
+
+        static void Cerrar(string nombre, Action<string> log)
+        {
+            Process[] ps = Process.GetProcessesByName(nombre);
+            HashSet<string> rutas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (Process p in ps) { string r = RutaDe(p); if (r != null) rutas.Add(r); }
+            foreach (string r in rutas) Anotar("programa|" + r);
+
+            // Primero se pide el cierre normal a las ventanas.
+            bool pidio = false;
+            foreach (Process p in ps) { try { pidio |= p.CloseMainWindow(); } catch { } }
+            if (pidio)
+            {
+                for (int i = 0; i < 20 && ps.Any(p => TieneVentana(p)); i++) Thread.Sleep(250);
+                if (ps.Any(p => TieneVentana(p)))
+                {
+                    log("Se deja abierto (puede tener algo sin guardar): " + nombre);
+                    return;
+                }
+            }
+            foreach (Process p in ps)
+            {
+                try { if (!p.HasExited) { p.Kill(); p.WaitForExit(2000); } }
+                catch { }
+            }
+            log((Process.GetProcessesByName(nombre).Length == 0 ? "Cerrado: " : "No se pudo cerrar del todo: ") + nombre);
+        }
+
+        static bool TieneVentana(Process p)
+        {
+            try { p.Refresh(); return !p.HasExited && p.MainWindowHandle != IntPtr.Zero; }
+            catch { return false; }
+        }
+
+        static void Detener(string nombre, Action<string> log)
+        {
+            try
+            {
+                using (ServiceController s = new ServiceController(nombre))
+                {
+                    if (s.Status != ServiceControllerStatus.Running) return;
+                    // Detener un servicio detiene también a los que dependen de él: se anotan todos.
+                    foreach (ServiceController d in s.DependentServices)
+                        if (d.Status == ServiceControllerStatus.Running) Anotar("dependiente|" + d.ServiceName);
+                    Anotar("servicio|" + nombre);
+                    s.Stop();
+                    s.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(10));
+                    log("Servicio detenido: " + nombre);
+                }
+            }
+            catch (Exception e) { log("No se pudo detener " + nombre + ": " + e.Message); }
+        }
+
+        static bool Iniciar(string nombre, Action<string> log)
+        {
+            try
+            {
+                using (ServiceController s = new ServiceController(nombre))
+                {
+                    if (s.Status != ServiceControllerStatus.Running)
+                    {
+                        if (s.Status != ServiceControllerStatus.StartPending) s.Start();
+                        s.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(15));
+                    }
+                    log("Servicio restaurado: " + nombre);
+                }
+                return true;
+            }
+            catch (Exception e) { log("No se pudo iniciar " + nombre + ": " + e.Message); return false; }
+        }
+
+        public static void Restaurar(Action<string> log)
+        {
+            if (!HayEstado) { log("No hay nada que restaurar."); return; }
+            string[] lineas = File.ReadAllLines(RutaEstado, Encoding.UTF8);
+            List<string> pendientes = new List<string>();
+            // Primero los servicios principales y después los que dependen de ellos.
+            foreach (string clave in new string[] { "plan", "servicio", "dependiente", "programa" })
+            {
+                foreach (string linea in lineas.Where(l => l.StartsWith(clave + "|")).Distinct())
+                {
+                    string valor = linea.Substring(clave.Length + 1);
+                    if (clave == "plan")
+                    {
+                        Guid g;
+                        if (!Guid.TryParse(valor, out g)) continue;
+                        try { Ejecutar("powercfg.exe", "/setactive " + g); log("Plan de energía restaurado"); }
+                        catch (Exception e) { log("No se restauró el plan de energía: " + e.Message); pendientes.Add(linea); }
+                    }
+                    else if (clave == "programa")
+                    {
+                        string nombre = Path.GetFileNameWithoutExtension(valor);
+                        if (Process.GetProcessesByName(nombre).Length > 0) continue;
+                        if (!File.Exists(valor) || valor.IndexOf(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            log("Ábrelo a mano si lo necesitas: " + nombre);
+                            continue;
+                        }
+                        try { Abrir(valor); log("Abierto de nuevo: " + nombre); }
+                        catch (Exception e) { log("No se pudo abrir " + nombre + ": " + e.Message); }
+                    }
+                    else if (!Iniciar(valor, log)) pendientes.Add(linea);
+                }
+            }
+
+            if (pendientes.Count > 0)
+            {
+                File.WriteAllLines(RutaEstado, pendientes.ToArray(), Encoding.UTF8);
+                log("Quedó algo pendiente. Pulsa \"Restaurar todo\" otra vez.");
+                return;
+            }
+            File.Delete(RutaEstado);
+            try { Ejecutar("schtasks.exe", "/delete /f /tn " + Tarea); } catch { }
+            log("Todo restaurado.");
+        }
+
+        [DllImport("kernel32.dll")] static extern ulong GetTickCount64();
+        [StructLayout(LayoutKind.Sequential)]
+        struct Memoria { public uint Largo, Carga; public ulong Total, Libre, A, B, C, D, E; }
+        [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref Memoria m);
+
+        static string HoraArranque()
+        {
+            try { return DateTime.Now.AddMilliseconds(-(double)GetTickCount64()).ToString("o"); }
+            catch { return ""; }
+        }
+
+        public static double RamLibreGB()
+        {
+            try
+            {
+                Memoria m = new Memoria();
+                m.Largo = (uint)Marshal.SizeOf(typeof(Memoria));
+                return GlobalMemoryStatusEx(ref m) ? m.Libre / 1073741824.0 : 0;
+            }
+            catch { return 0; }
+        }
+    }
+}

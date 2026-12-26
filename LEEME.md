@@ -1,0 +1,27 @@
+# Solo Juego 0.1 (versión de prueba)
+
+Cierra lo que no hace falta mientras juegas y lo devuelve al terminar. Gratis, sin publicidad y sin recolectar datos.
+
+## Cómo usarlo
+1. Extrae el ZIP en una carpeta fija (no lo ejecutes dentro del ZIP).
+2. Abre `SoloJuego.exe` y acepta el permiso de administrador.
+   - Windows puede mostrar "Windows protegió su PC" porque el programa no está firmado. Si prefieres compilarlo tú, ejecuta `compilar.bat`: usa el compilador que ya trae Windows.
+3. **Agregar juego…** y elige el `.exe` del juego (el del juego, no el del lanzador). Minecraft Java es `javaw.exe`.
+4. Revisa la lista de programas y marca los que quieres cerrar. Se recuerda para la próxima.
+5. Pulsa **Jugar**, o abre el juego como siempre con la opción de detección activada y el programa abierto.
+6. Al cerrar el juego, todo se restaura solo. También está el botón **Restaurar todo**.
+
+## Qué hace
+- Cambia al plan de energía de alto rendimiento.
+- Cierra los programas marcados. Si uno no se cierra porque pide guardar, lo deja abierto.
+- Detiene los servicios marcados, sin cambiar su configuración de inicio.
+- Da prioridad alta al juego (algunos anticheat no lo permiten).
+- No toca Windows, drivers de video y audio, antivirus, anticheat ni lanzadores de juegos.
+
+## Si se apaga la PC o el programa falla
+Antes de cambiar nada, anota el estado en `%APPDATA%\SoloJuego\estado.txt` y crea una tarea para restaurar al iniciar sesión (tarda unos 45 segundos). También restaura al volver a abrir el programa. No muevas la carpeta mientras el modo juego esté activo.
+
+## Limitaciones conocidas
+- Los programas se abren de nuevo, pero sin recuperar pestañas o documentos.
+- Las apps de la Microsoft Store (por ejemplo, Teams nuevo) hay que abrirlas a mano.
+- Si cierras la ventana del programa, se restaura todo.

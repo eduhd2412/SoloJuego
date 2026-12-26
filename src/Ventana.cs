@@ -1,0 +1,353 @@
+// Solo Juego - la ventana.
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Security.Principal;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace SoloJuego
+{
+    public class Ventana : Form
+    {
+        Ajustes ajustes = Ajustes.Cargar();
+        ListBox juegos = new ListBox();
+        ListView programas = new ListView();
+        CheckedListBox servicios = new CheckedListBox();
+        CheckBox plan = new CheckBox(), prioridad = new CheckBox(), automatico = new CheckBox();
+        TextBox registro = new TextBox();
+        Label estado = new Label();
+        Button jugar, activar, restaurar, actualizar;
+        System.Windows.Forms.Timer reloj = new System.Windows.Forms.Timer();
+
+        bool ocupado, cargando;
+        string vigilado;          // juego que, al cerrarse, dispara la restauración
+        bool visto;               // ya apareció el proceso del juego
+        int ausente;
+        DateTime limite;
+        HashSet<string> ignorados = new HashSet<string>(); // juegos abiertos cuando el usuario restauró a mano
+
+        public Ventana()
+        {
+            Text = "Solo Juego 0.1";
+            ClientSize = new Size(900, 620);
+            MinimumSize = new Size(916, 659);
+            Font = new Font("Segoe UI", 9F);
+            StartPosition = FormStartPosition.CenterScreen;
+
+            estado.SetBounds(12, 10, 876, 28);
+            estado.Font = new Font("Segoe UI", 12F, FontStyle.Bold);
+            estado.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+
+            Titulo("Mis juegos", 12, 44);
+            juegos.SetBounds(12, 64, 380, 130);
+            juegos.HorizontalScrollbar = true;
+            Boton("Agregar juego…", 12, 198, 130, AgregarJuego);
+            Boton("Quitar", 148, 198, 80, QuitarJuego);
+
+            Titulo("Servicios a detener mientras juegas", 12, 236);
+            servicios.SetBounds(12, 256, 380, 130);
+            servicios.CheckOnClick = true;
+            foreach (string[] s in Nucleo.ServiciosDisponibles)
+                servicios.Items.Add(s[1], ajustes.Servicios.Contains(s[0]));
+
+            Opcion(plan, "Plan de energía de alto rendimiento", 392, ajustes.Plan);
+            Opcion(prioridad, "Dar prioridad alta al juego", 416, ajustes.Prioridad);
+            Opcion(automatico, "Activar solo al detectar un juego de mi lista", 440, ajustes.Automatico);
+
+            Titulo("Programas abiertos (marca los que quieres cerrar)", 404, 44);
+            programas.SetBounds(404, 64, 484, 368);
+            programas.View = View.Details;
+            programas.CheckBoxes = true;
+            programas.FullRowSelect = true;
+            programas.Columns.Add("Programa", 300);
+            programas.Columns.Add("Memoria", 90, HorizontalAlignment.Right);
+            programas.Columns.Add("Procesos", 70, HorizontalAlignment.Right);
+            programas.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            programas.ItemChecked += MarcaCambiada;
+            actualizar = Boton("Actualizar lista", 758, 438, 130, delegate { CargarProgramas(); });
+            actualizar.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+
+            jugar = Boton("▶  Jugar", 12, 474, 200, Jugar);
+            activar = Boton("Activar modo juego", 220, 474, 200, delegate { vigilado = null; Activar(null); });
+            restaurar = Boton("Restaurar todo", 428, 474, 200, delegate { Restaurar(true); });
+            jugar.Height = activar.Height = restaurar.Height = 36;
+            jugar.Font = restaurar.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
+
+            registro.SetBounds(12, 520, 876, 88);
+            registro.Multiline = true;
+            registro.ReadOnly = true;
+            registro.ScrollBars = ScrollBars.Vertical;
+            registro.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+
+            Controls.AddRange(new Control[] { estado, juegos, servicios, programas, registro });
+
+            foreach (string j in ajustes.Juegos) juegos.Items.Add(j);
+            if (juegos.Items.Count > 0) juegos.SelectedIndex = 0;
+
+            reloj.Interval = 3000;
+            reloj.Tick += Vigilar;
+
+            Shown += delegate
+            {
+                CargarProgramas();
+                reloj.Start();
+                Pintar();
+                if (Nucleo.HayEstado)
+                {
+                    Anotar("La última vez no se restauró. Restaurando…");
+                    Restaurar(false);
+                }
+            };
+            FormClosing += AlCerrar;
+        }
+
+        void Titulo(string texto, int x, int y)
+        {
+            Label l = new Label { Text = texto, AutoSize = true, Location = new Point(x, y) };
+            l.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+            Controls.Add(l);
+        }
+
+        Button Boton(string texto, int x, int y, int ancho, EventHandler click)
+        {
+            Button b = new Button { Text = texto };
+            b.SetBounds(x, y, ancho, 28);
+            b.Click += click;
+            Controls.Add(b);
+            return b;
+        }
+
+        void Opcion(CheckBox c, string texto, int y, bool valor)
+        {
+            c.Text = texto;
+            c.AutoSize = true;
+            c.Location = new Point(12, y);
+            c.Checked = valor;
+            Controls.Add(c);
+        }
+
+        void Anotar(string texto)
+        {
+            if (IsDisposed) return;
+            if (InvokeRequired) { BeginInvoke((Action)(() => Anotar(texto))); return; }
+            registro.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  " + texto + Environment.NewLine);
+        }
+
+        void Pintar()
+        {
+            bool activo = Nucleo.HayEstado;
+            estado.Text = ocupado ? "Trabajando…" : activo ? "MODO JUEGO ACTIVO" : "Listo";
+            estado.ForeColor = activo ? Color.DarkGreen : Color.Black;
+            jugar.Enabled = !ocupado && juegos.Items.Count > 0;
+            activar.Enabled = !ocupado && !activo;
+            restaurar.Enabled = !ocupado && activo;
+        }
+
+        void CargarProgramas()
+        {
+            cargando = true;
+            programas.Items.Clear();
+            foreach (Programa_ p in Nucleo.ProgramasAbiertos())
+            {
+                ListViewItem i = new ListViewItem(p.Nombre);
+                i.SubItems.Add((p.Memoria / 1048576) + " MB");
+                i.SubItems.Add(p.Cantidad.ToString());
+                i.Checked = ajustes.DebeCerrar(p.Nombre);
+                programas.Items.Add(i);
+            }
+            cargando = false;
+        }
+
+        void MarcaCambiada(object s, ItemCheckedEventArgs e)
+        {
+            // ListView dispara este evento también al llenarse; solo cuentan los clics del usuario.
+            if (cargando || !programas.IsHandleCreated || !programas.Focused) return;
+            string n = e.Item.Text;
+            if (e.Item.Checked) { ajustes.Cerrar.Add(n); ajustes.NoCerrar.Remove(n); }
+            else { ajustes.NoCerrar.Add(n); ajustes.Cerrar.Remove(n); }
+            ajustes.Guardar();
+        }
+
+        void LeerOpciones()
+        {
+            ajustes.Plan = plan.Checked;
+            ajustes.Prioridad = prioridad.Checked;
+            ajustes.Automatico = automatico.Checked;
+            ajustes.Servicios.Clear();
+            for (int i = 0; i < servicios.Items.Count; i++)
+                if (servicios.GetItemChecked(i)) ajustes.Servicios.Add(Nucleo.ServiciosDisponibles[i][0]);
+            ajustes.Juegos = juegos.Items.Cast<string>().ToList();
+            ajustes.Guardar();
+        }
+
+        void AgregarJuego(object s, EventArgs e)
+        {
+            using (OpenFileDialog d = new OpenFileDialog { Filter = "Programas (*.exe)|*.exe", Title = "Elige el .exe del juego" })
+            {
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                if (!juegos.Items.Contains(d.FileName)) juegos.Items.Add(d.FileName);
+                juegos.SelectedItem = d.FileName;
+                LeerOpciones();
+                Pintar();
+            }
+        }
+
+        void QuitarJuego(object s, EventArgs e)
+        {
+            if (juegos.SelectedItem == null) return;
+            juegos.Items.Remove(juegos.SelectedItem);
+            LeerOpciones();
+            Pintar();
+        }
+
+        void EnSegundoPlano(Action trabajo, Action despues)
+        {
+            ocupado = true;
+            Pintar();
+            BackgroundWorker w = new BackgroundWorker();
+            w.DoWork += delegate { trabajo(); };
+            w.RunWorkerCompleted += (s, e) =>
+            {
+                ocupado = false;
+                if (e.Error != null) Anotar("Error: " + e.Error.Message);
+                Pintar();
+                CargarProgramas();
+                if (despues != null && e.Error == null) despues();
+            };
+            w.RunWorkerAsync();
+        }
+
+        void Activar(Action despues)
+        {
+            if (ocupado) return;
+            LeerOpciones();
+            double antes = Nucleo.RamLibreGB();
+            EnSegundoPlano(() => Nucleo.Activar(ajustes, Anotar), () =>
+            {
+                double ahora = Nucleo.RamLibreGB();
+                if (ahora > 0) Anotar(string.Format("RAM libre: {0:0.0} GB → {1:0.0} GB", antes, ahora));
+                if (despues != null) despues();
+            });
+        }
+
+        void Restaurar(bool aMano)
+        {
+            if (ocupado) return;
+            if (aMano)
+                foreach (string j in ajustes.Juegos)
+                    if (Nucleo.EstaAbierto(j)) ignorados.Add(j);
+            vigilado = null;
+            EnSegundoPlano(() => Nucleo.Restaurar(Anotar), null);
+        }
+
+        void Jugar(object s, EventArgs e)
+        {
+            string juego = juegos.SelectedItem as string;
+            if (juego == null) { MessageBox.Show(this, "Selecciona un juego de la lista."); return; }
+            if (!File.Exists(juego)) { MessageBox.Show(this, "No se encuentra el archivo del juego."); return; }
+            Action abrir = () =>
+            {
+                ignorados.Remove(juego);
+                Vigilar(juego);
+                if (!Nucleo.EstaAbierto(juego)) Nucleo.Abrir(juego);
+            };
+            if (Nucleo.HayEstado) abrir(); else Activar(abrir);
+        }
+
+        void Vigilar(string juego)
+        {
+            vigilado = juego;
+            visto = false;
+            ausente = 0;
+            limite = DateTime.Now.AddMinutes(3);
+        }
+
+        void Vigilar(object s, EventArgs e)
+        {
+            if (ocupado) return;
+            ignorados.RemoveWhere(j => !Nucleo.EstaAbierto(j));
+
+            if (!Nucleo.HayEstado)
+            {
+                if (!automatico.Checked) return;
+                string abierto = juegos.Items.Cast<string>().FirstOrDefault(j => !ignorados.Contains(j) && Nucleo.EstaAbierto(j));
+                if (abierto == null) return;
+                Anotar("Juego detectado: " + Path.GetFileName(abierto));
+                Activar(() => Vigilar(abierto));
+                return;
+            }
+
+            if (vigilado == null) return;
+            if (Nucleo.EstaAbierto(vigilado))
+            {
+                visto = true;
+                ausente = 0;
+                if (prioridad.Checked) Nucleo.PonerPrioridad(vigilado);
+            }
+            // Se esperan unos 12 segundos: algunos juegos se reinician al arrancar.
+            else if (visto ? ++ausente >= 4 : DateTime.Now > limite)
+            {
+                Anotar(visto ? "Juego cerrado." : "El juego no llegó a abrirse.");
+                Restaurar(false);
+            }
+        }
+
+        void AlCerrar(object s, FormClosingEventArgs e)
+        {
+            if (ocupado && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                return;
+            }
+            reloj.Stop();
+            LeerOpciones();
+            // Si Windows se está apagando, la tarea de inicio de sesión restaura después.
+            if (Nucleo.HayEstado && e.CloseReason == CloseReason.UserClosing) Nucleo.Restaurar(Anotar);
+        }
+    }
+
+    static class Inicio
+    {
+        [STAThread]
+        static void Main(string[] args)
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            bool restaurarSolo = args.Contains("--restaurar");
+
+            if (Environment.OSVersion.Platform == PlatformID.Win32NT &&
+                !new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo(Application.ExecutablePath, restaurarSolo ? "--restaurar" : "")
+                        { UseShellExecute = true, Verb = "runas" });
+                }
+                catch (Win32Exception) { MessageBox.Show("Solo Juego necesita permiso de administrador para detener servicios."); }
+                return;
+            }
+
+            bool nuevo;
+            using (Mutex m = new Mutex(true, "SoloJuego_unico", out nuevo))
+            {
+                if (!nuevo)
+                {
+                    if (!restaurarSolo) MessageBox.Show("Solo Juego ya está abierto.");
+                    return;
+                }
+                if (restaurarSolo)
+                {
+                    Thread.Sleep(45000); // deja que Windows abra primero sus programas de inicio
+                    if (Nucleo.HayEstado) Nucleo.Restaurar(t => { });
+                    return;
+                }
+                Application.Run(new Ventana());
+            }
+        }
+    }
+}
