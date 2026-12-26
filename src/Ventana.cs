@@ -51,7 +51,7 @@ namespace SoloJuego
 
         public Ventana()
         {
-            Text = "Solo Juego 0.5.1 · Edu Gaming";
+            Text = "Solo Juego 0.6 · Edu Gaming";
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             ClientSize = new Size(900, 644);
             MinimumSize = new Size(916, 683);
@@ -118,6 +118,10 @@ namespace SoloJuego
                 c.CheckedChanged += delegate { LeerOpciones(); };
             servicios.ItemCheck += delegate { if (IsHandleCreated) BeginInvoke((Action)LeerOpciones); };
             Activated += delegate { if (!ocupado) RevisarPlan(); };
+
+            reintento.Interval = 20000;
+            reintento.Tick += delegate { BuscarPendientes(); };
+            reintento.Start();
 
             reloj.Interval = 3000;
             reloj.Tick += Vigilar;
@@ -262,40 +266,57 @@ namespace SoloJuego
             }
         }
 
-        // La descarga va aparte para no congelar la pantalla.
+        // Las descargas van aparte para no congelar la pantalla. Si no hay internet se reintenta solo.
+        bool buscando;
+        readonly HashSet<string> sinCaratula = new HashSet<string>();  // no existen en la tienda
+        System.Windows.Forms.Timer reintento = new System.Windows.Forms.Timer();
+
         void BuscarCaratula(string juego)
         {
-            string nombre = NombreDe(juego);
-            Anotar("Buscando carátula de " + nombre + "…");
-            BackgroundWorker w = new BackgroundWorker();
-            w.DoWork += (s, e) => { e.Result = Caratulas.Descargar(juego, nombre); };
-            w.RunWorkerCompleted += (s, e) =>
-            {
-                bool bien = e.Error == null && (bool)e.Result;
-                Anotar(bien ? "Carátula lista: " + nombre : "Sin carátula para " + nombre + ". Cambia el nombre o elige una imagen.");
-                if (grande != null) grande.Recargar(juego);
-            };
-            w.RunWorkerAsync();
+            sinCaratula.Remove(juego);
+            Caratulas.Borrar(juego);
+            if (grande != null) grande.Recargar(juego);
+            BuscarPendientes();
         }
 
-        // Carátulas de los juegos que ya estaban en la lista y no tienen una.
         void BuscarPendientes()
         {
-            var faltan = Juegos.Where(j => !File.Exists(Caratulas.Ruta(j)))
+            if (buscando || Nucleo.HayEstado) return;
+            var faltan = Juegos.Where(j => !File.Exists(Caratulas.Ruta(j)) && !sinCaratula.Contains(j))
                 .Select(j => new KeyValuePair<string, string>(j, NombreDe(j))).ToList();
             if (faltan.Count == 0) return;
-            Anotar("Buscando carátulas: " + faltan.Count + "…");
-            int sin = 0;
+            buscando = true;
+            bool sinInternet = false;
             BackgroundWorker w = new BackgroundWorker { WorkerReportsProgress = true };
             w.DoWork += delegate
             {
                 foreach (var j in faltan)
-                    if (Caratulas.Descargar(j.Key, j.Value)) w.ReportProgress(0, j.Key); else sin++;
+                {
+                    Caratulas.Resultado r = Caratulas.Descargar(j.Key, j.Value);
+                    if (r == Caratulas.Resultado.SinInternet) { sinInternet = true; return; }
+                    w.ReportProgress((int)r, j);
+                }
             };
-            w.ProgressChanged += (s, e) => { if (grande != null) grande.Recargar((string)e.UserState); };
+            w.ProgressChanged += (s, e) =>
+            {
+                var j = (KeyValuePair<string, string>)e.UserState;
+                if (e.ProgressPercentage == (int)Caratulas.Resultado.Lista)
+                {
+                    Anotar("Carátula lista: " + j.Value);
+                    if (grande != null) grande.Recargar(j.Key);
+                }
+                else
+                {
+                    sinCaratula.Add(j.Key);
+                    Anotar("No encontré carátula para " + j.Value + ". Clic derecho para cambiar el nombre.");
+                }
+            };
             w.RunWorkerCompleted += delegate
             {
-                Anotar(sin == 0 ? "Carátulas listas." : "Juegos sin carátula: " + sin + ". Cambia el nombre o elige una imagen.");
+                buscando = false;
+                if (sinInternet) Anotar("Sin internet: las carátulas se añadirán cuando vuelva.");
+                // Por si se agregó un juego mientras tanto.
+                else BuscarPendientes();
             };
             w.RunWorkerAsync();
         }

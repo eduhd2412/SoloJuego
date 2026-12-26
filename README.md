@@ -6,7 +6,7 @@ Cierra lo que no hace falta mientras juegas y lo devuelve al terminar. Gratis y 
 Una idea de **Edu Gaming**, programada con la ayuda de **Claude** (IA).
 
 ## Descargar
-**[Instalador 0.5.1](versiones/SoloJuego-Setup-0.5.1.exe)** · [Versión sin instalar (ZIP)](versiones/SoloJuego-0.5.1.zip) · [Guía de uso](LEEME.md)
+**[Instalador 0.6](versiones/SoloJuego-Setup-0.6.exe)** · [Versión sin instalar (ZIP)](versiones/SoloJuego-0.6.zip) · [Guía de uso](LEEME.md)
 
 El programa no está firmado, así que Windows puede mostrar un aviso. Úsalo bajo tu propio criterio; el código está en [`src`](src).
 
@@ -22,8 +22,9 @@ El programa no está firmado, así que Windows puede mostrar un aviso. Úsalo ba
 | 0.2.1 | Corrige ese intento | [ZIP](versiones/SoloJuego-0.2.1.zip) | |
 | 0.3 | Plan de energía de máximo rendimiento | [ZIP](versiones/SoloJuego-0.3.zip) | Probada en Windows 11: activa y restaura |
 | 0.4 | Cierra el Explorador, icono, presentación e instalador | [ZIP](versiones/SoloJuego-0.4.zip) · [Instalador](versiones/SoloJuego-Setup-0.4.exe) | Sin probar en Windows |
-| 0.5 | Pantalla completa con carátulas, casilla «+», engranaje y plan de energía que se oculta si ya está puesto | [ZIP](versiones/SoloJuego-0.5.zip) · [Instalador](versiones/SoloJuego-Setup-0.5.exe) | Sin probar en Windows |
+| 0.5 | Pantalla completa con carátulas, casilla «+», engranaje y plan de energía que se oculta si ya está puesto | [ZIP](versiones/SoloJuego-0.5.zip) · [Instalador](versiones/SoloJuego-Setup-0.5.exe) | La pantalla completa abrió en Windows 11; faltaban algunas carátulas |
 | 0.5.1 | Busca carátulas de los juegos que ya estaban en la lista | [ZIP](versiones/SoloJuego-0.5.1.zip) · [Instalador](versiones/SoloJuego-Setup-0.5.1.exe) | Sin probar en Windows |
+| 0.6 | Pantalla completa animada estilo consola; carátulas de juegos nuevos y descarga automática al volver internet | [ZIP](versiones/SoloJuego-0.6.zip) · [Instalador](versiones/SoloJuego-Setup-0.6.exe) | Sin probar en Windows |
 
 Los ejecutables de 0.1 a 0.4 de esta tabla se recompilaron desde el código de cada versión con las bibliotecas de .NET Framework 4.8, por lo que no reproducen el fallo de `TrimStart`.
 

@@ -1,4 +1,4 @@
-# Solo Juego 0.5.1
+# Solo Juego 0.6
 
 ![Solo Juego](img/splash.png)
 
@@ -21,7 +21,7 @@ El juego se da por abierto mientras la consola del `.bat` siga abierta o esté e
 ## Pantalla completa
 Muestra tus juegos como carátulas. La casilla **+** agrega un juego. Al elegir una carátula se aplican los ajustes solos, se abre el juego y al cerrarlo se restaura todo. El **engranaje** abre los ajustes. Con el clic derecho (o **X** en el mando) se cambia el nombre o la imagen.
 
-Las carátulas se buscan en la tienda de Steam: para eso se envía a Steam **el nombre del juego**. Se guardan en tu PC.
+Las carátulas se buscan en la tienda de Steam: para eso se envía a Steam **el nombre del juego**. Se guardan en tu PC. Sin internet el juego aparece sin carátula y se añade sola cuando vuelve la conexión.
 
 ## Qué hace
 - Cambia al plan de máximo rendimiento (el del perfil RX570 si ya lo tienes) y al terminar vuelve al que usabas.
