@@ -1,4 +1,4 @@
-# Solo Juego 0.8
+# Solo Juego 0.8.1
 
 ![Solo Juego](img/splash.png)
 

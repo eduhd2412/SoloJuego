@@ -28,6 +28,24 @@ API void __cdecl sj_destruir(Contexto* c)
     delete c;
 }
 
+static HRESULT CrearDestino(Contexto* c)
+{
+    IDXGISurface* superficie = nullptr;
+    HRESULT h = c->cadena->GetBuffer(0, __uuidof(IDXGISurface), (void**)&superficie);
+    if (FAILED(h)) return h;
+    D2D1_BITMAP_PROPERTIES1 p = {};
+    p.pixelFormat.format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    p.pixelFormat.alphaMode = D2D1_ALPHA_MODE_IGNORE;
+    p.dpiX = p.dpiY = 96;
+    p.bitmapOptions = D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW;
+    h = c->dc->CreateBitmapFromDxgiSurface(superficie, &p, &c->destino);
+    superficie->Release();
+    if (FAILED(h)) return h;
+    c->dc->SetTarget(c->destino);
+    c->dc->SetDpi(96, 96);
+    return S_OK;
+}
+
 static HRESULT Preparar(Contexto* c, HWND ventana, int ancho, int alto, int* nivel)
 {
     static const D3D_FEATURE_LEVEL niveles[] = {
@@ -67,19 +85,8 @@ static HRESULT Preparar(Contexto* c, HWND ventana, int ancho, int alto, int* niv
     h = c->dispositivo->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &c->dc);
     if (FAILED(h)) return h;
 
-    IDXGISurface* superficie = nullptr;
-    h = c->cadena->GetBuffer(0, __uuidof(IDXGISurface), (void**)&superficie);
+    h = CrearDestino(c);
     if (FAILED(h)) return h;
-    D2D1_BITMAP_PROPERTIES1 p = {};
-    p.pixelFormat.format = DXGI_FORMAT_B8G8R8A8_UNORM;
-    p.pixelFormat.alphaMode = D2D1_ALPHA_MODE_IGNORE;
-    p.dpiX = p.dpiY = 96;
-    p.bitmapOptions = D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW;
-    h = c->dc->CreateBitmapFromDxgiSurface(superficie, &p, &c->destino);
-    superficie->Release();
-    if (FAILED(h)) return h;
-    c->dc->SetTarget(c->destino);
-    c->dc->SetDpi(96, 96);
     D2D1_COLOR_F blanco = { 1, 1, 1, 1 };
     return c->dc->CreateSolidColorBrush(blanco, &c->pincel);
 }
@@ -89,6 +96,15 @@ API Contexto* __cdecl sj_crear(HWND ventana, int ancho, int alto, int* nivel)
     Contexto* c = new Contexto();
     if (FAILED(Preparar(c, ventana, ancho, alto, nivel))) { sj_destruir(c); return nullptr; }
     return c;
+}
+
+// La ventana cambió de tamaño: la imagen debe medir lo mismo para que no se estire ni se corte.
+API int __cdecl sj_tamano(Contexto* c, int ancho, int alto)
+{
+    c->dc->SetTarget(nullptr);
+    Soltar(c->destino);
+    if (FAILED(c->cadena->ResizeBuffers(0, ancho, alto, DXGI_FORMAT_UNKNOWN, 0))) return -1;
+    return FAILED(CrearDestino(c)) ? -1 : 0;
 }
 
 // Pixeles BGRA con alfa premultiplicado (Format32bppPArgb en .NET).

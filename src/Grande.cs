@@ -108,6 +108,7 @@ namespace SoloJuego
         int DibujarDx()
         {
             if (dx == null) return -1;
+            if (!dx.Ajustar(ClientSize)) { SinDirectX(); return -1; }
             PrepararFondo();
             dx.Empezar();
             Escena();
@@ -134,6 +135,32 @@ namespace SoloJuego
         }
 
         protected override void OnPaintBackground(PaintEventArgs e) { if (dx == null) base.OnPaintBackground(e); }
+
+        // Ocupa siempre la pantalla completa, aunque cambie la resolución.
+        void Encajar()
+        {
+            if (!Visible || !IsHandleCreated) return;
+            Rectangle pantalla = Screen.FromHandle(Handle).Bounds;
+            if (Bounds != pantalla) Bounds = pantalla;
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            Encajar();
+        }
+
+        // Al cambiar el tamaño se vuelve a dibujar todo a la nueva medida.
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (tarjetasHechas == null) return;
+            foreach (Tarjeta c in tarjetasHechas.Values) Soltar(c);
+            tarjetasHechas.Clear();
+            Tirar(ref fondo); Tirar(ref aro); Tirar(ref engrane); Tirar(ref giro);
+            Tirar(ref titulo); Tirar(ref barra); Tirar(ref textoVelo);
+            Invalidate();
+        }
 
         void Tirar(ref Bitmap b)
         {
@@ -181,8 +208,12 @@ namespace SoloJuego
         Font Letra(float tam, FontStyle estilo) { return new Font("Segoe UI", tam * E, estilo, GraphicsUnit.Pixel); }
 
         // ---------- Animación ----------
+        float revisado;
+
         void Paso()
         {
+            float momento = (float)crono.Elapsed.TotalSeconds;
+            if (momento - revisado > 1) { revisado = momento; if (Form.ActiveForm == this) Encajar(); }
             // Con DirectX y la ventana delante, el bucle ya se encarga.
             if (dx != null && Form.ActiveForm == this) { DibujarDx(); Avanzar(); }
             else if (Avanzar()) { if (dx == null) Invalidate(); else DibujarDx(); }

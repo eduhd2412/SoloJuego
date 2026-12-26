@@ -62,6 +62,7 @@ namespace SoloJuego
         const string Dll = "sjdx.dll";
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern IntPtr sj_crear(IntPtr ventana, int ancho, int alto, out int nivel);
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void sj_destruir(IntPtr c);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern int sj_tamano(IntPtr c, int ancho, int alto);
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern IntPtr sj_imagen(IntPtr c, IntPtr pixeles, int ancho, int alto, int paso);
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void sj_soltar(IntPtr imagen);
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] static extern void sj_empezar(IntPtr c);
@@ -87,7 +88,7 @@ namespace SoloJuego
                 int nivel;
                 IntPtr c = sj_crear(ventana, ancho, alto, out nivel);
                 if (c == IntPtr.Zero) { File.Delete(Marca); return null; }
-                return new LienzoDx { contexto = c, Version = Nombre(nivel) };
+                return new LienzoDx { contexto = c, Version = Nombre(nivel), medida = new Size(ancho, alto) };
             }
             catch (Exception)
             {
@@ -100,6 +101,16 @@ namespace SoloJuego
         {
             int mayor = (nivel >> 12) & 15, menor = (nivel >> 8) & 15;
             return "DirectX " + mayor + (menor > 0 ? "." + menor : "");
+        }
+
+        Size medida;
+
+        // La imagen de DirectX siempre del mismo tamaño que la ventana.
+        public bool Ajustar(Size ventana)
+        {
+            if (ventana == medida || ventana.Width < 50 || ventana.Height < 50) return true;
+            medida = ventana;
+            return sj_tamano(contexto, ventana.Width, ventana.Height) == 0;
         }
 
         public void Empezar() { sj_empezar(contexto); }
