@@ -3,7 +3,7 @@
 !include "x64.nsh"
 
 !define NOMBRE "Solo Juego"
-!define VERSION "0.5"
+!define VERSION "0.5.1"
 !define CLAVE "Software\Microsoft\Windows\CurrentVersion\Uninstall\SoloJuego"
 
 Name "${NOMBRE} ${VERSION}"
@@ -13,7 +13,7 @@ RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 BrandingText "Edu Gaming"
 
-VIProductVersion "0.5.0.0"
+VIProductVersion "0.5.1.0"
 VIAddVersionKey /LANG=1034 "ProductName" "${NOMBRE}"
 VIAddVersionKey /LANG=1034 "CompanyName" "Edu Gaming"
 VIAddVersionKey /LANG=1034 "FileDescription" "Instalador de ${NOMBRE}"

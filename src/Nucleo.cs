@@ -150,7 +150,7 @@ namespace SoloJuego
             "steam", "steamwebhelper", "steamservice", "GameOverlayUI", "EpicGamesLauncher", "EpicWebHelper",
             "Battle.net", "Agent", "EADesktop", "EABackgroundService", "upc", "UbisoftConnect", "UplayWebCore",
             "RiotClientServices", "GalaxyClient", "Launcher", "LauncherPatcher", "SocialClubHelper",
-            "MinecraftLauncher", "java", "javaw", "XboxPcApp", "GameBar", "gamingservices", "GameInputRedistService"
+            "MinecraftLauncher", "java", "javaw", "XboxPcApp", "GameBar", "gamingservices", "GameInputRedistService", "GameInputRawInputProxy"
         };
         static readonly string[] PrefijosProtegidos = {
             "MsMpEng", "NisSrv", "SecurityHealth", "avast", "avg", "avp", "mbam", "ekrn", "egui", "bdagent",

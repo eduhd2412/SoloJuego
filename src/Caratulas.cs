@@ -51,7 +51,8 @@ namespace SoloJuego
             DirectoryInfo d = new FileInfo(juego).Directory;
             while (d != null && d.Parent != null && Regex.IsMatch(d.Name, @"^(bin|bin64|x64|x86|win64|win32|binaries|retail|game|shipping)$", RegexOptions.IgnoreCase))
                 d = d.Parent;
-            return d == null || d.Parent == null ? Path.GetFileNameWithoutExtension(juego) : d.Name;
+            string nombre = d == null || d.Parent == null ? Path.GetFileNameWithoutExtension(juego) : d.Name;
+            return Regex.Replace(nombre, @"-\d+$", "");
         }
 
         static string Simple(string s) { return Regex.Replace(s.ToLowerInvariant(), "[^a-z0-9]", ""); }

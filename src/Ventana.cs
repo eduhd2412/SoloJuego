@@ -51,7 +51,7 @@ namespace SoloJuego
 
         public Ventana()
         {
-            Text = "Solo Juego 0.5 · Edu Gaming";
+            Text = "Solo Juego 0.5.1 · Edu Gaming";
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             ClientSize = new Size(900, 644);
             MinimumSize = new Size(916, 683);
@@ -133,6 +133,7 @@ namespace SoloJuego
                     Restaurar(false);
                 }
                 RevisarPlan();
+                BuscarPendientes();
                 if (ajustes.Completa) BeginInvoke((Action)AbrirGrande);
             };
             FormClosing += AlCerrar;
@@ -273,6 +274,28 @@ namespace SoloJuego
                 bool bien = e.Error == null && (bool)e.Result;
                 Anotar(bien ? "Carátula lista: " + nombre : "Sin carátula para " + nombre + ". Cambia el nombre o elige una imagen.");
                 if (grande != null) grande.Recargar(juego);
+            };
+            w.RunWorkerAsync();
+        }
+
+        // Carátulas de los juegos que ya estaban en la lista y no tienen una.
+        void BuscarPendientes()
+        {
+            var faltan = Juegos.Where(j => !File.Exists(Caratulas.Ruta(j)))
+                .Select(j => new KeyValuePair<string, string>(j, NombreDe(j))).ToList();
+            if (faltan.Count == 0) return;
+            Anotar("Buscando carátulas: " + faltan.Count + "…");
+            int sin = 0;
+            BackgroundWorker w = new BackgroundWorker { WorkerReportsProgress = true };
+            w.DoWork += delegate
+            {
+                foreach (var j in faltan)
+                    if (Caratulas.Descargar(j.Key, j.Value)) w.ReportProgress(0, j.Key); else sin++;
+            };
+            w.ProgressChanged += (s, e) => { if (grande != null) grande.Recargar((string)e.UserState); };
+            w.RunWorkerCompleted += delegate
+            {
+                Anotar(sin == 0 ? "Carátulas listas." : "Juegos sin carátula: " + sin + ". Cambia el nombre o elige una imagen.");
             };
             w.RunWorkerAsync();
         }
