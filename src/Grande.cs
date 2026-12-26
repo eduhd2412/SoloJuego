@@ -530,7 +530,7 @@ namespace SoloJuego
             restaurar = motor.Activo ? new Rectangle(engranaje.X - (int)(236 * E), salir.Y, (int)(220 * E), lado) : Rectangle.Empty;
 
             string modo = dx == null ? "Dibujo clásico" : dx.Version;
-            string estado = motor.Estado + "  ·  " + motor.UltimoMensaje + "  ·  " + modo;
+            string estado = motor.Estado + (string.IsNullOrEmpty(motor.UltimoMensaje) ? "" : "  ·  " + motor.UltimoMensaje) + "  ·  " + modo;
             string hora = DateTime.Now.ToString("h:mm tt");
             string clave = estado + "|" + hora + "|" + motor.Activo;
             float x = logo == null ? 48 * E : 36 * E + 118 * E * logo.Width / logo.Height + 16 * E;
