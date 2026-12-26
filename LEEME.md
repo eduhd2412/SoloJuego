@@ -1,4 +1,8 @@
-# Solo Juego 0.3 (versión de prueba)
+# Solo Juego 0.4
+
+![Solo Juego](img/splash.png)
+
+Una idea de **Edu Gaming**, programada con la ayuda de **Claude** (IA). (versión de prueba)
 
 Cierra lo que no hace falta mientras juegas y lo devuelve al terminar. Gratis, sin publicidad y sin recolectar datos.
 
@@ -19,7 +23,10 @@ El juego se da por abierto mientras la consola del `.bat` siga abierta o esté e
 - Cierra los programas marcados. Si uno no se cierra porque pide guardar, lo deja abierto.
 - Detiene los servicios marcados, sin cambiar su configuración de inicio.
 - Da prioridad alta al juego (algunos anticheat no lo permiten).
-- No toca Windows, drivers de video y audio, antivirus, anticheat ni lanzadores de juegos.
+- Fuera del Explorador (opcional), no toca Windows, drivers de video y audio, antivirus, anticheat ni lanzadores de juegos.
+
+## Explorador
+Con la opción activada, se cierra cuando el juego ya está en marcha y vuelve al cerrarlo. Si algo sale mal y no aparece la barra de tareas: **Ctrl+Shift+Esc > Ejecutar nueva tarea > `explorer.exe`**, o reinicia la PC.
 
 ## Si se apaga la PC o el programa falla
 Antes de cambiar nada, anota el estado en `%APPDATA%\SoloJuego\estado.txt` y crea una tarea para restaurar al iniciar sesión (tarda unos 45 segundos). También restaura al volver a abrir el programa. No muevas la carpeta mientras el modo juego esté activo.

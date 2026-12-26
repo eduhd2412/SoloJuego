@@ -26,7 +26,7 @@ namespace SoloJuego
         public HashSet<string> Cerrar = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> NoCerrar = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> Servicios = new HashSet<string>(Nucleo.ServiciosPorDefecto, StringComparer.OrdinalIgnoreCase);
-        public bool Plan = true, Prioridad = true, Automatico = true;
+        public bool Plan = true, Prioridad = true, Automatico = true, Explorador = true;
 
         static string Ruta { get { return Path.Combine(Nucleo.Carpeta, "ajustes.txt"); } }
 
@@ -54,6 +54,7 @@ namespace SoloJuego
                 else if (clave == "plan") a.Plan = valor == "1";
                 else if (clave == "prioridad") a.Prioridad = valor == "1";
                 else if (clave == "automatico") a.Automatico = valor == "1";
+                else if (clave == "explorador") a.Explorador = valor == "1";
             }
             return a;
         }
@@ -68,6 +69,7 @@ namespace SoloJuego
             l.Add("plan|" + (Plan ? "1" : "0"));
             l.Add("prioridad|" + (Prioridad ? "1" : "0"));
             l.Add("automatico|" + (Automatico ? "1" : "0"));
+            l.Add("explorador|" + (Explorador ? "1" : "0"));
             Directory.CreateDirectory(Nucleo.Carpeta);
             File.WriteAllLines(Ruta, l.ToArray(), Encoding.UTF8);
         }
@@ -129,7 +131,7 @@ namespace SoloJuego
             "steam", "steamwebhelper", "steamservice", "GameOverlayUI", "EpicGamesLauncher", "EpicWebHelper",
             "Battle.net", "Agent", "EADesktop", "EABackgroundService", "upc", "UbisoftConnect", "UplayWebCore",
             "RiotClientServices", "GalaxyClient", "Launcher", "LauncherPatcher", "SocialClubHelper",
-            "MinecraftLauncher", "java", "javaw", "XboxPcApp", "GameBar", "gamingservices"
+            "MinecraftLauncher", "java", "javaw", "XboxPcApp", "GameBar", "gamingservices", "GameInputRedistService"
         };
         static readonly string[] PrefijosProtegidos = {
             "MsMpEng", "NisSrv", "SecurityHealth", "avast", "avg", "avp", "mbam", "ekrn", "egui", "bdagent",
@@ -253,9 +255,69 @@ namespace SoloJuego
                 }
         }
 
+        [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
+
+        // Se llama cuando el juego ya está abierto: cierra la barra de tareas y el escritorio.
+        public static void CerrarExplorador(Action<string> log)
+        {
+            if (!HayEstado || File.ReadAllLines(RutaEstado).Contains("explorador|1")) return;
+            try
+            {
+                Anotar("explorador|1");
+                // Con taskkill, Windows no lo vuelve a abrir por su cuenta.
+                Ejecutar("taskkill.exe", "/f /im explorer.exe");
+                log("Explorador cerrado. Vuelve al restaurar.");
+            }
+            catch (Exception e) { log("No se cerró el Explorador: " + e.Message); }
+        }
+
+        static bool HayEscritorio()
+        {
+            try { return GetShellWindow() != IntPtr.Zero; }
+            catch { return Process.GetProcessesByName("explorer").Length > 0; }
+        }
+
+        // El Explorador se abre con una tarea sin privilegios: si se abriera directamente desde aquí,
+        // todo lo que se lance después tendría permisos de administrador.
+        static bool DevolverEscritorio(Action<string> log)
+        {
+            if (HayEscritorio()) return true;
+            const string tarea = "SoloJuegoEscritorio";
+            string xml = Path.Combine(Carpeta, "escritorio.xml");
+            try
+            {
+                string usuario = System.Security.SecurityElement.Escape(Environment.UserDomainName + "\\" + Environment.UserName);
+                File.WriteAllText(xml,
+                    "<?xml version=\"1.0\" encoding=\"UTF-16\"?>" +
+                    "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">" +
+                    "<Principals><Principal id=\"u\"><UserId>" + usuario + "</UserId>" +
+                    "<LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>" +
+                    "<Settings><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>" +
+                    "<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>" +
+                    "<ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority></Settings>" +
+                    "<Actions Context=\"u\"><Exec><Command>" +
+                    System.Security.SecurityElement.Escape(Path.Combine(Environment.GetEnvironmentVariable("SystemRoot") ?? @"C:\Windows", "explorer.exe")) +
+                    "</Command></Exec></Actions></Task>", Encoding.Unicode);
+                Ejecutar("schtasks.exe", "/create /f /tn " + tarea + " /xml \"" + xml + "\"");
+                Ejecutar("schtasks.exe", "/run /tn " + tarea);
+                for (int i = 0; i < 60 && !HayEscritorio(); i++) Thread.Sleep(250);
+                Ejecutar("schtasks.exe", "/delete /f /tn " + tarea);
+            }
+            catch (Exception e) { log("No se pudo abrir el Explorador: " + e.Message); }
+            if (!HayEscritorio())
+            {
+                log("Abre el Explorador a mano: Ctrl+Shift+Esc > Ejecutar nueva tarea > explorer.exe");
+                return false;
+            }
+            Thread.Sleep(2000);
+            log("Explorador restaurado");
+            return true;
+        }
+
         // Se abre a través del Explorador para que NO herede permisos de administrador.
         public static void Abrir(string ruta)
         {
+            if (!DevolverEscritorio(t => { })) throw new Exception("El Explorador está cerrado.");
             Process.Start(new ProcessStartInfo("explorer.exe", "\"" + ruta + "\"") { UseShellExecute = false });
         }
 
@@ -391,7 +453,7 @@ namespace SoloJuego
             string[] lineas = File.ReadAllLines(RutaEstado, Encoding.UTF8);
             List<string> pendientes = new List<string>();
             // Primero los servicios principales y después los que dependen de ellos.
-            foreach (string clave in new string[] { "plan", "servicio", "dependiente", "programa" })
+            foreach (string clave in new string[] { "plan", "servicio", "dependiente", "explorador", "programa" })
             {
                 foreach (string linea in lineas.Where(l => l.StartsWith(clave + "|")).Distinct())
                 {
@@ -402,6 +464,10 @@ namespace SoloJuego
                         if (!Guid.TryParse(valor, out g)) continue;
                         try { Ejecutar("powercfg.exe", "/setactive " + g); log("Plan de energía restaurado"); }
                         catch (Exception e) { log("No se restauró el plan de energía: " + e.Message); pendientes.Add(linea); }
+                    }
+                    else if (clave == "explorador")
+                    {
+                        if (!DevolverEscritorio(log)) pendientes.Add(linea);
                     }
                     else if (clave == "programa")
                     {

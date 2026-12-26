@@ -18,7 +18,7 @@ namespace SoloJuego
         ListBox juegos = new ListBox();
         ListView programas = new ListView();
         CheckedListBox servicios = new CheckedListBox();
-        CheckBox plan = new CheckBox(), prioridad = new CheckBox(), automatico = new CheckBox();
+        CheckBox plan = new CheckBox(), prioridad = new CheckBox(), automatico = new CheckBox(), explorador = new CheckBox();
         TextBox registro = new TextBox();
         Label estado = new Label();
         Button jugar, activar, restaurar, actualizar;
@@ -27,15 +27,16 @@ namespace SoloJuego
         bool ocupado, cargando;
         string vigilado;          // juego que, al cerrarse, dispara la restauración
         bool visto;               // ya apareció el proceso del juego
-        int ausente;
+        int ausente, presente;
         DateTime limite;
         HashSet<string> ignorados = new HashSet<string>(); // juegos abiertos cuando el usuario restauró a mano
 
         public Ventana()
         {
-            Text = "Solo Juego 0.3";
-            ClientSize = new Size(900, 620);
-            MinimumSize = new Size(916, 659);
+            Text = "Solo Juego 0.4 · Edu Gaming";
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+            ClientSize = new Size(900, 644);
+            MinimumSize = new Size(916, 683);
             Font = new Font("Segoe UI", 9F);
             StartPosition = FormStartPosition.CenterScreen;
 
@@ -58,6 +59,7 @@ namespace SoloJuego
             Opcion(plan, "Plan de energía de máximo rendimiento", 392, ajustes.Plan);
             Opcion(prioridad, "Dar prioridad alta al juego", 416, ajustes.Prioridad);
             Opcion(automatico, "Activar solo al detectar un juego de mi lista", 440, ajustes.Automatico);
+            Opcion(explorador, "Cerrar el Explorador (barra de tareas y escritorio)", 464, ajustes.Explorador);
 
             Titulo("Programas abiertos (marca los que quieres cerrar)", 404, 44);
             programas.SetBounds(404, 64, 484, 368);
@@ -72,13 +74,13 @@ namespace SoloJuego
             actualizar = Boton("Actualizar lista", 758, 438, 130, delegate { CargarProgramas(); });
             actualizar.Anchor = AnchorStyles.Top | AnchorStyles.Right;
 
-            jugar = Boton("▶  Jugar", 12, 474, 200, Jugar);
-            activar = Boton("Activar modo juego", 220, 474, 200, delegate { vigilado = null; Activar(null); });
-            restaurar = Boton("Restaurar todo", 428, 474, 200, delegate { Restaurar(true); });
+            jugar = Boton("▶  Jugar", 12, 498, 200, Jugar);
+            activar = Boton("Activar modo juego", 220, 498, 200, delegate { vigilado = null; Activar(CerrarExplorador); });
+            restaurar = Boton("Restaurar todo", 428, 498, 200, delegate { Restaurar(true); });
             jugar.Height = activar.Height = restaurar.Height = 36;
             jugar.Font = restaurar.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
 
-            registro.SetBounds(12, 520, 876, 88);
+            registro.SetBounds(12, 544, 876, 88);
             registro.Multiline = true;
             registro.ReadOnly = true;
             registro.ScrollBars = ScrollBars.Vertical;
@@ -178,6 +180,7 @@ namespace SoloJuego
             ajustes.Plan = plan.Checked;
             ajustes.Prioridad = prioridad.Checked;
             ajustes.Automatico = automatico.Checked;
+            ajustes.Explorador = explorador.Checked;
             ajustes.Servicios.Clear();
             for (int i = 0; i < servicios.Items.Count; i++)
                 if (servicios.GetItemChecked(i)) ajustes.Servicios.Add(Nucleo.ServiciosDisponibles[i][0]);
@@ -235,6 +238,12 @@ namespace SoloJuego
             });
         }
 
+        void CerrarExplorador()
+        {
+            if (explorador.Checked) Nucleo.CerrarExplorador(Anotar);
+            Pintar();
+        }
+
         void Restaurar(bool aMano)
         {
             if (ocupado) return;
@@ -264,6 +273,7 @@ namespace SoloJuego
             vigilado = juego;
             visto = false;
             ausente = 0;
+            presente = 0;
             limite = DateTime.Now.AddMinutes(3);
         }
 
@@ -288,6 +298,8 @@ namespace SoloJuego
                 visto = true;
                 ausente = 0;
                 if (prioridad.Checked) Nucleo.PonerPrioridad(vigilado);
+                // Unos 9 segundos con el juego en marcha antes de cerrar el Explorador.
+                if (++presente == 3) CerrarExplorador();
             }
             // Se esperan unos 12 segundos: algunos juegos se reinician al arrancar.
             else if (visto ? ++ausente >= 4 : DateTime.Now > limite)
@@ -313,6 +325,28 @@ namespace SoloJuego
 
     static class Inicio
     {
+        static void Presentacion()
+        {
+            Stream s = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("splash.png");
+            if (s == null) return;
+            using (s)
+            using (Image imagen = Image.FromStream(s))
+            using (Form f = new Form())
+            using (System.Windows.Forms.Timer t = new System.Windows.Forms.Timer())
+            {
+                f.FormBorderStyle = FormBorderStyle.None;
+                f.StartPosition = FormStartPosition.CenterScreen;
+                f.ClientSize = imagen.Size;
+                f.BackgroundImage = imagen;
+                f.BackgroundImageLayout = ImageLayout.Stretch;
+                t.Interval = 2500;
+                t.Tick += delegate { f.Close(); };
+                f.Click += delegate { f.Close(); };
+                t.Start();
+                f.ShowDialog();
+            }
+        }
+
         [STAThread]
         static void Main(string[] args)
         {
@@ -346,6 +380,7 @@ namespace SoloJuego
                     if (Nucleo.HayEstado) Nucleo.Restaurar(t => { });
                     return;
                 }
+                Presentacion();
                 Application.Run(new Ventana());
             }
         }
