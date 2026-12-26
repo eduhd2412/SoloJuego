@@ -3,7 +3,7 @@
 !include "x64.nsh"
 
 !define NOMBRE "Solo Juego"
-!define VERSION "0.7"
+!define VERSION "0.8"
 !define CLAVE "Software\Microsoft\Windows\CurrentVersion\Uninstall\SoloJuego"
 
 Name "${NOMBRE} ${VERSION}"
@@ -13,7 +13,7 @@ RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 BrandingText "Edu Gaming"
 
-VIProductVersion "0.7.0.0"
+VIProductVersion "0.8.0.0"
 VIAddVersionKey /LANG=1034 "ProductName" "${NOMBRE}"
 VIAddVersionKey /LANG=1034 "CompanyName" "Edu Gaming"
 VIAddVersionKey /LANG=1034 "FileDescription" "Instalador de ${NOMBRE}"
@@ -73,6 +73,7 @@ FunctionEnd
 Section "Instalar"
   SetOutPath "$INSTDIR"
   File "..\SoloJuego.exe"
+  File "..\sjdx.dll"
   File "..\LEEME.md"
   SetOutPath "$INSTDIR\img"
   File "..\img\splash.png"
@@ -94,6 +95,7 @@ SectionEnd
 
 Section "Uninstall"
   Delete "$INSTDIR\SoloJuego.exe"
+  Delete "$INSTDIR\sjdx.dll"
   Delete "$INSTDIR\LEEME.md"
   Delete "$INSTDIR\img\splash.png"
   RMDir "$INSTDIR\img"

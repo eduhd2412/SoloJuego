@@ -1,4 +1,4 @@
-# Solo Juego 0.7
+# Solo Juego 0.8
 
 ![Solo Juego](img/splash.png)
 
@@ -22,6 +22,9 @@ El juego se da por abierto mientras la consola del `.bat` siga abierta o esté e
 Muestra tus juegos como carátulas. La casilla **+** agrega un juego. Al elegir una carátula se aplican los ajustes solos, se abre el juego y al cerrarlo se restaura todo. El **engranaje** abre los ajustes. Con el clic derecho (o **X** en el mando) se cambia el nombre o la imagen.
 
 Las carátulas se buscan en la tienda de Steam: para eso se envía a Steam **el nombre del juego**. Se guardan en tu PC. Sin internet el juego aparece sin carátula y se añade sola cuando vuelve la conexión.
+
+## DirectX
+La pantalla completa la dibuja la tarjeta gráfica con Direct3D 11 y Direct2D. Se usa el nivel más alto que tenga la PC (12.1, 12.0, 11.1, 11.0, 10.1, 10.0 o 9.x) y se muestra arriba, junto al estado. Si DirectX no está disponible o falla, se usa el dibujo clásico. Si quedó desactivado por un fallo y quieres reintentar, borra `%APPDATA%\SoloJuego\directx-fallo.txt`. El archivo `sjdx.dll` debe estar junto al programa; su código está en `dx\sjdx.cpp`.
 
 ## Qué hace
 - Cambia al plan de máximo rendimiento (el del perfil RX570 si ya lo tienes) y al terminar vuelve al que usabas.

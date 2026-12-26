@@ -51,7 +51,7 @@ namespace SoloJuego
 
         public Ventana()
         {
-            Text = "Solo Juego 0.7 · Edu Gaming";
+            Text = "Solo Juego 0.8 · Edu Gaming";
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             ClientSize = new Size(900, 644);
             MinimumSize = new Size(916, 683);

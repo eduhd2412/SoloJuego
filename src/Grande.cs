@@ -24,7 +24,11 @@ namespace SoloJuego
         readonly float[,] particulas = new float[40, 4]; // x, y, velocidad, tamaño
         readonly Image logo;
         IList<string> juegos;
-        Bitmap fondo;
+        Bitmap fondo, aro, engrane, giro, titulo, barra, textoVelo;
+        string claveTitulo, claveBarra, claveVelo;
+        readonly LienzoGdi clasico = new LienzoGdi();
+        LienzoDx dx;
+        Lienzo lienzo;
         string fondoDe = "?";
         float pos, entrada, t, aviso, ultimo;
         string textoAviso = "";
@@ -48,6 +52,7 @@ namespace SoloJuego
             Bounds = Screen.FromControl(motor).Bounds;
             BackColor = Noche;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            lienzo = clasico;
             KeyPreview = true;
             Random azar = new Random(7);
             for (int i = 0; i < particulas.GetLength(0); i++)
@@ -66,17 +71,92 @@ namespace SoloJuego
             motor.Cambio += Repintar;
         }
 
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT) return;
+            dx = LienzoDx.Crear(Handle, ClientSize.Width, ClientSize.Height);
+            if (dx == null) return;
+            lienzo = dx;
+            SetStyle(ControlStyles.OptimizedDoubleBuffer, false);
+            SetStyle(ControlStyles.Opaque, true);
+            UpdateStyles();
+            Application.Idle += Bucle;
+        }
+
+        // Con DirectX se dibuja al ritmo del monitor mientras no haya mensajes pendientes.
+        [StructLayout(LayoutKind.Sequential)]
+        struct Mensaje { public IntPtr Ventana; public uint Numero; public IntPtr W, L; public uint Hora; public Point Punto; }
+        [DllImport("user32.dll")] static extern bool PeekMessage(out Mensaje m, IntPtr ventana, uint desde, uint hasta, uint quitar);
+
+        void Bucle(object s, EventArgs e)
+        {
+            Mensaje m;
+            System.Diagnostics.Stopwatch cuadro = new System.Diagnostics.Stopwatch();
+            while (dx != null && !IsDisposed && Visible && Form.ActiveForm == this && !PeekMessage(out m, IntPtr.Zero, 0, 0, 0))
+            {
+                cuadro.Reset();
+                cuadro.Start();
+                Avanzar();
+                int r = DibujarDx();
+                // Sin sincronización vertical (o tapada) no se deja girar el procesador sin parar.
+                if (r == 1) System.Threading.Thread.Sleep(50);
+                else if (cuadro.ElapsedMilliseconds < 6) System.Threading.Thread.Sleep(8);
+            }
+        }
+
+        int DibujarDx()
+        {
+            if (dx == null) return -1;
+            PrepararFondo();
+            dx.Empezar();
+            Escena();
+            int r = dx.Terminar();
+            if (r < 0) SinDirectX();
+            return r;
+        }
+
+        void SinDirectX()
+        {
+            Application.Idle -= Bucle;
+            dx.Dispose();
+            dx = null;
+            lienzo = clasico;
+            SetStyle(ControlStyles.Opaque, false);
+            SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
+            UpdateStyles();
+        }
+
+        protected override void OnHandleDestroyed(EventArgs e)
+        {
+            if (dx != null) SinDirectX(); // DirectX estaba atado a esa ventana
+            base.OnHandleDestroyed(e);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e) { if (dx == null) base.OnPaintBackground(e); }
+
+        void Tirar(ref Bitmap b)
+        {
+            if (b == null) return;
+            lienzo.Olvidar(b);
+            b.Dispose();
+            b = null;
+        }
+
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             reloj.Dispose();
+            Application.Idle -= Bucle;
             motor.Cambio -= Repintar;
             foreach (Tarjeta c in tarjetasHechas.Values) Soltar(c);
-            if (fondo != null) fondo.Dispose();
+            Tirar(ref fondo); Tirar(ref aro); Tirar(ref engrane); Tirar(ref giro);
+            Tirar(ref titulo); Tirar(ref barra); Tirar(ref textoVelo);
+            if (dx != null) { dx.Dispose(); dx = null; }
             if (logo != null) logo.Dispose();
             base.OnFormClosed(e);
         }
 
-        static void Soltar(Tarjeta c) { c.Normal.Dispose(); c.Grande.Dispose(); }
+        void Soltar(Tarjeta c) { lienzo.Olvidar(c.Normal); lienzo.Olvidar(c.Grande); c.Normal.Dispose(); c.Grande.Dispose(); }
 
         void Repintar()
         {
@@ -103,11 +183,18 @@ namespace SoloJuego
         // ---------- Animación ----------
         void Paso()
         {
+            // Con DirectX y la ventana delante, el bucle ya se encarga.
+            if (dx != null && Form.ActiveForm == this) { DibujarDx(); Avanzar(); }
+            else if (Avanzar()) { if (dx == null) Invalidate(); else DibujarDx(); }
+        }
+
+        bool Avanzar()
+        {
             float ahora = (float)crono.Elapsed.TotalSeconds, dt = Math.Min(.05f, ahora - ultimo);
             ultimo = ahora;
             LeerMando(ahora);
             // Con el juego delante no se dibuja nada: no se le quita rendimiento.
-            if (motor.Activo && Form.ActiveForm != this) return;
+            if (motor.Activo && Form.ActiveForm != this) return false;
             t += dt;
             if (!arrastrando)
             {
@@ -121,11 +208,11 @@ namespace SoloJuego
                 particulas[i, 1] -= particulas[i, 2] * dt;
                 if (particulas[i, 1] < 0) particulas[i, 1] += 1;
             }
-            Invalidate();
+            return true;
         }
 
         // ---------- Imágenes ----------
-        static Bitmap Lienzo(int ancho, int alto) { return new Bitmap(ancho, alto, PixelFormat.Format32bppPArgb); }
+        static Bitmap Nueva(int ancho, int alto) { return new Bitmap(ancho, alto, PixelFormat.Format32bppPArgb); }
 
         // Margen alrededor de la tarjeta elegida para su resplandor.
         int Margen { get { return (int)(24 * E); } }
@@ -135,10 +222,10 @@ namespace SoloJuego
             Tarjeta c;
             if (tarjetasHechas.TryGetValue(juego, out c)) return c;
             int w = (int)(Ancho * 1.24f), h = (int)(Alto * 1.24f), m = Margen;
-            using (Bitmap cara = Lienzo(w, h))
+            using (Bitmap cara = Nueva(w, h))
             {
                 using (Graphics g = Graphics.FromImage(cara)) Cara(g, juego, new Rectangle(0, 0, w, h));
-                c = new Tarjeta { Grande = Lienzo(w + 2 * m, h + 2 * m), Normal = Lienzo(Ancho, Alto) };
+                c = new Tarjeta { Grande = Nueva(w + 2 * m, h + 2 * m), Normal = Nueva(Ancho, Alto) };
                 for (int k = 0; k < 2; k++)
                 {
                     bool viva = k == 0;
@@ -229,8 +316,8 @@ namespace SoloJuego
             fondoDe = juego;
             if (fondo == null || fondo.Size != ClientSize)
             {
-                if (fondo != null) fondo.Dispose();
-                fondo = Lienzo(ClientSize.Width, ClientSize.Height);
+                Tirar(ref fondo);
+                fondo = Nueva(ClientSize.Width, ClientSize.Height);
             }
             int W = ClientSize.Width, H = ClientSize.Height;
             Rectangle todo = new Rectangle(0, 0, W, H);
@@ -273,6 +360,7 @@ namespace SoloJuego
                 using (Font titulo = Letra(34, FontStyle.Bold)) g.DrawString("SOLO JUEGO", titulo, Brushes.White, x, 40 * E);
                 Ayuda(g, H, centro);
             }
+            lienzo.Olvidar(fondo); // se redibujó: hay que volver a subirlo
         }
 
         // ---------- Dibujo ----------
@@ -291,129 +379,186 @@ namespace SoloJuego
         protected override void OnPaint(PaintEventArgs e)
         {
             if (ClientSize.Width < 50) return;
-            Graphics g = e.Graphics;
-            int W = ClientSize.Width, H = ClientSize.Height;
-            elegido = Math.Max(0, Math.Min(elegido, Total - 1));
+            if (dx != null) { DibujarDx(); return; }
             PrepararFondo();
-            g.DrawImageUnscaled(fondo, 0, 0);
-            g.TextRenderingHint = TextRenderingHint.AntiAlias;
-
-            // Rejilla que avanza y partículas, sin suavizado: casi no cuestan.
-            float horizonte = H * .74f;
-            using (Pen p = new Pen(Color.FromArgb(48, Rosa), 1))
-                for (int i = 0; i < 9; i++)
-                {
-                    float k = (i + (t * .6f) % 1) / 9f;
-                    int y = (int)(horizonte + (H - horizonte) * k * k);
-                    g.DrawLine(p, 0, y, W, y);
-                }
-            using (Brush cian = new SolidBrush(Color.FromArgb(110, Cian)))
-            using (Brush rosa = new SolidBrush(Color.FromArgb(110, Rosa)))
-                for (int i = 0; i < particulas.GetLength(0); i++)
-                    g.FillRectangle(i % 3 == 0 ? rosa : cian, (int)(particulas[i, 0] * W), (int)(particulas[i, 1] * H),
-                        (int)particulas[i, 3], (int)particulas[i, 3]);
-
-            using (StringFormat centro = Centrado())
-            {
-                Carrusel(g, W);
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                Titulo(g, W, centro);
-                Barra(g, W, centro);
-                if (aviso > 0)
-                    using (Brush velo = new SolidBrush(Color.FromArgb((int)(215 * Math.Min(1, aviso)), Noche)))
-                    using (Pen aro = new Pen(Cian, 8 * E) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                    using (Font f = Letra(34, FontStyle.Bold))
-                    {
-                        g.FillRectangle(velo, 0, 0, W, H);
-                        g.DrawArc(aro, W / 2 - 45 * E, H / 2 - 110 * E, 90 * E, 90 * E, t * 320, 260);
-                        g.DrawString(textoAviso, f, Brushes.White, new RectangleF(0, H / 2, W, 60 * E), centro);
-                    }
-            }
+            clasico.G = e.Graphics;
+            e.Graphics.InterpolationMode = InterpolationMode.Low;
+            e.Graphics.PixelOffsetMode = PixelOffsetMode.HighSpeed;
+            Escena();
         }
 
         float Separacion { get { return Ancho + 34 * E; } }
 
-        void Carrusel(Graphics g, int W)
+        void Escena()
+        {
+            int W = ClientSize.Width, H = ClientSize.Height;
+            elegido = Math.Max(0, Math.Min(elegido, Total - 1));
+            lienzo.Imagen(fondo, 0, 0);
+
+            float horizonte = H * .74f;
+            for (int i = 0; i < 9; i++)
+            {
+                float k = (i + (t * .6f) % 1) / 9f;
+                float y = horizonte + (H - horizonte) * k * k;
+                lienzo.Linea(0, y, W, y, Color.FromArgb(48, Rosa));
+            }
+            for (int i = 0; i < particulas.GetLength(0); i++)
+                lienzo.Rect(particulas[i, 0] * W, particulas[i, 1] * H, particulas[i, 3], particulas[i, 3],
+                    Color.FromArgb(110, i % 3 == 0 ? Rosa : Cian));
+
+            Carrusel(W);
+            Titulo(W);
+            Barra(W);
+            if (aviso > 0) Velo(W, H);
+        }
+
+        void Carrusel(int W)
         {
             tarjetas.Clear();
             float medio = W / 2f, y = 170 * E, sube = 1 - (float)Math.Pow(1 - entrada, 3);
-            g.InterpolationMode = InterpolationMode.Low;
-            g.PixelOffsetMode = PixelOffsetMode.HighSpeed;
             for (int i = 0; i < Total; i++)
             {
                 float d = i - pos, cerca = Math.Max(0, 1 - Math.Abs(d));
                 float x = medio + d * Separacion + Math.Max(-1, Math.Min(1, d)) * 34 * E;
                 float escala = 1 + .24f * cerca;
-                Rectangle r = new Rectangle((int)(x - Ancho * escala / 2), (int)(y + (1.24f - escala) * Alto / 2 + (1 - sube) * (120 + 40 * i % 200) * E),
-                    (int)(Ancho * escala), (int)(Alto * escala));
+                RectangleF r = new RectangleF(x - Ancho * escala / 2, y + (1.24f - escala) * Alto / 2 + (1 - sube) * (120 + 40 * i % 200) * E,
+                    Ancho * escala, Alto * escala);
                 if (r.Right < 0 || r.Left > W) continue;
-                tarjetas.Add(new KeyValuePair<int, Rectangle>(i, r));
+                tarjetas.Add(new KeyValuePair<int, Rectangle>(i, Rectangle.Round(r)));
                 Tarjeta c = Hacer(i < juegos.Count ? juegos[i] : "");
-                if (cerca > .999f) g.DrawImageUnscaled(c.Grande, r.X - Margen, r.Y - Margen);
-                else if (cerca < .001f && r.Width == Ancho) g.DrawImageUnscaled(c.Normal, r.X, r.Y);
-                else if (cerca > .5f)
+                if (cerca > .5f)
                 {
                     float m = Margen * escala / 1.24f;
-                    g.DrawImage(c.Grande, r.X - m, r.Y - m, r.Width + 2 * m, r.Height + 2 * m);
+                    lienzo.Imagen(c.Grande, r.X - m, r.Y - m, r.Width + 2 * m, r.Height + 2 * m, 1, 0);
                 }
-                else g.DrawImage(c.Normal, r);
+                else lienzo.Imagen(c.Normal, r.X, r.Y, r.Width, r.Height, 1, 0);
                 if (cerca > .999f) // contorno que late
-                    using (GraphicsPath borde = Redondo(RectangleF.Inflate(r, 6 * E, 6 * E), 18 * E))
-                    using (Pen p = new Pen(Color.FromArgb((int)(90 + 80 * Math.Sin(t * 4)), Cian), 3 * E))
-                    {
-                        g.SmoothingMode = SmoothingMode.AntiAlias;
-                        g.DrawPath(p, borde);
-                        g.SmoothingMode = SmoothingMode.None;
-                    }
+                {
+                    PrepararAro((int)r.Width, (int)r.Height);
+                    lienzo.Imagen(aro, r.X - 10 * E, r.Y - 10 * E, aro.Width, aro.Height, .45f + .4f * (float)Math.Sin(t * 4), 0);
+                }
             }
         }
 
-        void Titulo(Graphics g, int W, StringFormat centro)
+        static Graphics Pintor(Bitmap b)
+        {
+            Graphics g = Graphics.FromImage(b);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.AntiAlias;
+            return g;
+        }
+
+        void PrepararAro(int ancho, int alto)
+        {
+            int w = ancho + (int)(20 * E), h = alto + (int)(20 * E);
+            if (aro != null && aro.Width == w && aro.Height == h) return;
+            Tirar(ref aro);
+            aro = Nueva(w, h);
+            using (Graphics g = Pintor(aro))
+            using (GraphicsPath borde = Redondo(new RectangleF(4 * E, 4 * E, w - 8 * E, h - 8 * E), 18 * E))
+            using (Pen p = new Pen(Cian, 3 * E)) g.DrawPath(p, borde);
+        }
+
+        // Nombre del juego y botón: solo se redibuja cuando cambian.
+        void Titulo(int W)
         {
             float y = 170 * E + Alto * 1.24f + 26 * E;
             bool agregar = elegido >= juegos.Count;
-            using (Font grande = Letra(46, FontStyle.Bold))
-                g.DrawString(agregar ? "Agrega un juego" : motor.NombreDe(juegos[elegido]), grande, Brushes.White,
-                    new RectangleF(40 * E, y, W - 80 * E, 66 * E), centro);
+            string nombre = agregar ? "Agrega un juego" : motor.NombreDe(juegos[elegido]);
             jugar = new Rectangle((int)(W / 2f - 130 * E), (int)(y + 78 * E), (int)(260 * E), (int)(62 * E));
-            using (GraphicsPath p = Redondo(jugar, 30 * E))
-            using (Brush b = new SolidBrush(Color.FromArgb(214, 24, 110)))
-            using (Font f = Letra(28, FontStyle.Bold))
+            if (titulo == null || claveTitulo != nombre)
             {
-                g.FillPath(b, p);
-                float cx = jugar.X + 68 * E, cy = jugar.Y + jugar.Height / 2f;
-                if (!agregar)
-                    g.FillPolygon(Brushes.White, new PointF[] { new PointF(cx - 9 * E, cy - 12 * E), new PointF(cx + 12 * E, cy), new PointF(cx - 9 * E, cy + 12 * E) });
-                g.DrawString(agregar ? "AGREGAR" : "JUGAR", f, Brushes.White,
-                    new RectangleF(jugar.X + (agregar ? 0 : 36 * E), jugar.Y, jugar.Width - (agregar ? 0 : 36 * E), jugar.Height), centro);
+                claveTitulo = nombre;
+                Tirar(ref titulo);
+                titulo = Nueva(W, (int)(145 * E));
+                using (Graphics g = Pintor(titulo))
+                using (StringFormat centro = Centrado())
+                using (Font grande = Letra(46, FontStyle.Bold))
+                using (Font f = Letra(28, FontStyle.Bold))
+                using (Brush b = new SolidBrush(Color.FromArgb(214, 24, 110)))
+                {
+                    g.DrawString(nombre, grande, Brushes.White, new RectangleF(40 * E, 0, W - 80 * E, 66 * E), centro);
+                    RectangleF boton = new RectangleF(W / 2f - 130 * E, 78 * E, 260 * E, 62 * E);
+                    using (GraphicsPath p = Redondo(boton, 30 * E)) g.FillPath(b, p);
+                    float cx = boton.X + 68 * E, cy = boton.Y + boton.Height / 2;
+                    if (!agregar)
+                        g.FillPolygon(Brushes.White, new PointF[] { new PointF(cx - 9 * E, cy - 12 * E), new PointF(cx + 12 * E, cy), new PointF(cx - 9 * E, cy + 12 * E) });
+                    float corre = agregar ? 0 : 36 * E;
+                    g.DrawString(agregar ? "AGREGAR" : "JUGAR", f, Brushes.White,
+                        new RectangleF(boton.X + corre, boton.Y, boton.Width - corre, boton.Height), centro);
+                }
             }
+            lienzo.Imagen(titulo, 0, (int)y);
         }
 
-        void Barra(Graphics g, int W, StringFormat centro)
+        void Barra(int W)
         {
-            using (Font chica = Letra(17, FontStyle.Regular))
-            using (Brush gris = new SolidBrush(Color.FromArgb(175, 185, 220)))
-            {
-                float x = logo == null ? 48 * E : 36 * E + 118 * E * logo.Width / logo.Height + 16 * E;
-                g.DrawString(motor.Estado + "  ·  " + motor.UltimoMensaje, chica, gris, x + 4 * E, 90 * E);
+            int lado = (int)(56 * E);
+            salir = new Rectangle(W - lado - (int)(40 * E), (int)(28 * E), lado, lado);
+            engranaje = new Rectangle(salir.X - lado - (int)(16 * E), salir.Y, lado, lado);
+            restaurar = motor.Activo ? new Rectangle(engranaje.X - (int)(236 * E), salir.Y, (int)(220 * E), lado) : Rectangle.Empty;
 
-                int lado = (int)(56 * E);
-                salir = new Rectangle(W - lado - (int)(40 * E), (int)(28 * E), lado, lado);
-                engranaje = new Rectangle(salir.X - lado - (int)(16 * E), salir.Y, lado, lado);
-                restaurar = motor.Activo ? new Rectangle(engranaje.X - (int)(236 * E), salir.Y, (int)(220 * E), lado) : Rectangle.Empty;
+            string modo = dx == null ? "Dibujo clásico" : dx.Version;
+            string estado = motor.Estado + "  ·  " + motor.UltimoMensaje + "  ·  " + modo;
+            string hora = DateTime.Now.ToString("h:mm tt");
+            string clave = estado + "|" + hora + "|" + motor.Activo;
+            float x = logo == null ? 48 * E : 36 * E + 118 * E * logo.Width / logo.Height + 16 * E;
+            if (barra == null || claveBarra != clave)
+            {
+                claveBarra = clave;
+                Tirar(ref barra);
+                barra = Nueva(W, (int)(125 * E));
+                using (Graphics g = Pintor(barra))
+                using (StringFormat centro = Centrado())
+                using (Font chica = Letra(17, FontStyle.Regular))
+                using (Brush gris = new SolidBrush(Color.FromArgb(175, 185, 220)))
                 using (Brush fondoBoton = new SolidBrush(Color.FromArgb(150, 36, 42, 84)))
                 using (Font f = Letra(22, FontStyle.Bold))
                 {
+                    g.DrawString(estado, chica, gris, x + 4 * E, 90 * E);
                     foreach (Rectangle r in new Rectangle[] { salir, engranaje, restaurar })
                         if (!r.IsEmpty)
                             using (GraphicsPath p = Redondo(r, 14 * E)) g.FillPath(fondoBoton, p);
                     g.DrawString("✕", f, Brushes.White, salir, centro);
-                    Engranaje(g, engranaje);
                     if (motor.Activo) g.DrawString("Restaurar todo", f, Brushes.White, restaurar, centro);
-                    g.DrawString(DateTime.Now.ToString("h:mm tt"), f, Brushes.White,
+                    g.DrawString(hora, f, Brushes.White,
                         new RectangleF((motor.Activo ? restaurar.X : engranaje.X) - 170 * E, salir.Y, 150 * E, lado), centro);
                 }
             }
+            lienzo.Imagen(barra, 0, 0);
+            if (engrane == null)
+            {
+                engrane = Nueva(lado, lado);
+                using (Graphics g = Pintor(engrane)) Engranaje(g, new Rectangle(0, 0, lado, lado));
+            }
+            lienzo.Imagen(engrane, engranaje.X, engranaje.Y, lado, lado, 1, t * 25 % 360);
+        }
+
+        // «Preparando…» con una rueda girando.
+        void Velo(int W, int H)
+        {
+            int lado = (int)(110 * E);
+            if (giro == null)
+            {
+                giro = Nueva(lado, lado);
+                using (Graphics g = Pintor(giro))
+                using (Pen p = new Pen(Cian, 8 * E) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    g.DrawArc(p, 10 * E, 10 * E, lado - 20 * E, lado - 20 * E, 0, 260);
+            }
+            if (textoVelo == null || claveVelo != textoAviso)
+            {
+                claveVelo = textoAviso;
+                Tirar(ref textoVelo);
+                textoVelo = Nueva(W, (int)(60 * E));
+                using (Graphics g = Pintor(textoVelo))
+                using (StringFormat centro = Centrado())
+                using (Font f = Letra(34, FontStyle.Bold))
+                    g.DrawString(textoAviso, f, Brushes.White, new RectangleF(0, 0, W, 60 * E), centro);
+            }
+            float fuerza = Math.Min(1, aviso);
+            lienzo.Rect(0, 0, W, H, Color.FromArgb((int)(215 * fuerza), Noche));
+            lienzo.Imagen(giro, W / 2 - lado / 2, H / 2 - 120 * E, lado, lado, fuerza, t * 320 % 360);
+            lienzo.Imagen(textoVelo, 0, H / 2, textoVelo.Width, textoVelo.Height, fuerza, 0);
         }
 
         void Engranaje(Graphics g, Rectangle r)
@@ -421,7 +566,6 @@ namespace SoloJuego
             float u = r.Width / 56f;
             GraphicsState antes = g.Save();
             g.TranslateTransform(r.X + r.Width / 2f, r.Y + r.Height / 2f);
-            g.RotateTransform(t * 25);
             for (int i = 0; i < 8; i++)
             {
                 g.FillRectangle(Brushes.White, -4 * u, -20 * u, 8 * u, 9 * u);
