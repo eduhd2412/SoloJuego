@@ -1,4 +1,4 @@
-# Solo Juego 0.2.1 (versión de prueba)
+# Solo Juego 0.3 (versión de prueba)
 
 Cierra lo que no hace falta mientras juegas y lo devuelve al terminar. Gratis, sin publicidad y sin recolectar datos.
 
@@ -15,7 +15,7 @@ Cierra lo que no hace falta mientras juegas y lo devuelve al terminar. Gratis, s
 El juego se da por abierto mientras la consola del `.bat` siga abierta o esté en marcha algún `.exe` que el `.bat` mencione (también `java` y `javaw`). Si el `.bat` abre el juego de forma indirecta (por ejemplo, con un enlace de Steam) y se cierra enseguida, agrega también el `.exe` del juego.
 
 ## Qué hace
-- Cambia al plan de energía de alto rendimiento.
+- Cambia al plan de máximo rendimiento (el del perfil RX570 si ya lo tienes) y al terminar vuelve al que usabas.
 - Cierra los programas marcados. Si uno no se cierra porque pide guardar, lo deja abierto.
 - Detiene los servicios marcados, sin cambiar su configuración de inicio.
 - Da prioridad alta al juego (algunos anticheat no lo permiten).

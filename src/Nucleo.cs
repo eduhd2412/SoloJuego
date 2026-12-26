@@ -83,6 +83,24 @@ namespace SoloJuego
 
         const string Tarea = "SoloJuegoRestaurar";
         const string PlanAltoRendimiento = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
+        const string PlanMaximoBase = "e9a42b02-d5df-448d-aa00-03f14749eb61"; // Máximo rendimiento de Windows
+        const string PlanPerfilRX570 = "7a1c5e70-5700-4c0d-9e0a-000000000570"; // el que crea PerfilRX570.ps1
+        const string PlanSoloJuego = "7a1c5e70-5700-4c0d-9e0a-0000000501e0";
+
+        // Usa el plan del perfil RX570 si existe; si no, crea (una sola vez) uno de máximo rendimiento.
+        static void PonerMaximoRendimiento(Action<string> log)
+        {
+            string lista = Ejecutar("powercfg.exe", "/list").ToLowerInvariant();
+            string plan = lista.Contains(PlanPerfilRX570) ? PlanPerfilRX570 : PlanSoloJuego;
+            if (!lista.Contains(plan))
+            {
+                try { Ejecutar("powercfg.exe", "/duplicatescheme " + PlanMaximoBase + " " + plan); }
+                catch { Ejecutar("powercfg.exe", "/duplicatescheme " + PlanAltoRendimiento + " " + plan); }
+                Ejecutar("powercfg.exe", "/changename " + plan + " \"Maximo rendimiento (Solo Juego)\"");
+            }
+            Ejecutar("powercfg.exe", "/setactive " + plan);
+            log("Plan de energía: máximo rendimiento");
+        }
 
         // Servicios que se pueden detener. No se cambia su tipo de inicio.
         public static readonly string[][] ServiciosDisponibles = new string[][] {
@@ -280,8 +298,7 @@ namespace SoloJuego
                     if (m.Success)
                     {
                         Anotar("plan|" + m.Value);
-                        Ejecutar("powercfg.exe", "/setactive " + PlanAltoRendimiento);
-                        log("Plan de energía: alto rendimiento");
+                        PonerMaximoRendimiento(log);
                     }
                 }
                 catch (Exception e) { log("No se cambió el plan de energía: " + e.Message); }

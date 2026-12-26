@@ -33,7 +33,7 @@ namespace SoloJuego
 
         public Ventana()
         {
-            Text = "Solo Juego 0.2.1";
+            Text = "Solo Juego 0.3";
             ClientSize = new Size(900, 620);
             MinimumSize = new Size(916, 659);
             Font = new Font("Segoe UI", 9F);
@@ -55,7 +55,7 @@ namespace SoloJuego
             foreach (string[] s in Nucleo.ServiciosDisponibles)
                 servicios.Items.Add(s[1], ajustes.Servicios.Contains(s[0]));
 
-            Opcion(plan, "Plan de energía de alto rendimiento", 392, ajustes.Plan);
+            Opcion(plan, "Plan de energía de máximo rendimiento", 392, ajustes.Plan);
             Opcion(prioridad, "Dar prioridad alta al juego", 416, ajustes.Prioridad);
             Opcion(automatico, "Activar solo al detectar un juego de mi lista", 440, ajustes.Automatico);
 
