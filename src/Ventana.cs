@@ -14,6 +14,24 @@ namespace SoloJuego
 {
     public class Ventana : Form
     {
+        public event Action Cambio;               // para refrescar la pantalla completa
+        public string UltimoMensaje = "";
+        Grande grande;
+        CheckBox completa = new CheckBox();
+
+        public System.Collections.ObjectModel.ReadOnlyCollection<string> Juegos
+        {
+            get { return juegos.Items.Cast<string>().ToList().AsReadOnly(); }
+        }
+        public bool Activo { get { return Nucleo.HayEstado; } }
+        public string Estado { get { return estado.Text; } }
+
+        public string NombreDe(string juego)
+        {
+            string n;
+            return ajustes.Nombres.TryGetValue(juego, out n) ? n : Caratulas.NombreSugerido(juego);
+        }
+
         Ajustes ajustes = Ajustes.Cargar();
         ListBox juegos = new ListBox();
         ListView programas = new ListView();
@@ -33,7 +51,7 @@ namespace SoloJuego
 
         public Ventana()
         {
-            Text = "Solo Juego 0.4 · Edu Gaming";
+            Text = "Solo Juego 0.5 · Edu Gaming";
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             ClientSize = new Size(900, 644);
             MinimumSize = new Size(916, 683);
@@ -47,8 +65,8 @@ namespace SoloJuego
             Titulo("Mis juegos", 12, 44);
             juegos.SetBounds(12, 64, 380, 130);
             juegos.HorizontalScrollbar = true;
-            Boton("Agregar juego…", 12, 198, 130, AgregarJuego);
-            Boton("Quitar", 148, 198, 80, QuitarJuego);
+            Boton("Agregar juego…", 12, 198, 130, delegate { AgregarJuego(this); });
+            Boton("Quitar", 148, 198, 80, delegate { if (juegos.SelectedItem != null) Quitar((string)juegos.SelectedItem); });
 
             Titulo("Servicios a detener mientras juegas", 12, 236);
             servicios.SetBounds(12, 256, 380, 130);
@@ -56,10 +74,15 @@ namespace SoloJuego
             foreach (string[] s in Nucleo.ServiciosDisponibles)
                 servicios.Items.Add(s[1], ajustes.Servicios.Contains(s[0]));
 
-            Opcion(plan, "Plan de energía de máximo rendimiento", 392, ajustes.Plan);
-            Opcion(prioridad, "Dar prioridad alta al juego", 416, ajustes.Prioridad);
-            Opcion(automatico, "Activar solo al detectar un juego de mi lista", 440, ajustes.Automatico);
-            Opcion(explorador, "Cerrar el Explorador (barra de tareas y escritorio)", 464, ajustes.Explorador);
+            Opcion(prioridad, "Dar prioridad alta al juego", 392, ajustes.Prioridad);
+            Opcion(automatico, "Activar solo al detectar un juego de mi lista", 416, ajustes.Automatico);
+            Opcion(explorador, "Cerrar el Explorador (barra de tareas y escritorio)", 440, ajustes.Explorador);
+            Opcion(plan, "Plan de energía de máximo rendimiento", 464, ajustes.Plan);
+            Opcion(completa, "Abrir en pantalla completa", 0, ajustes.Completa);
+            completa.Location = new Point(644, 516);
+            Button pantalla = Boton("⛶  Pantalla completa", 688, 0, 200, delegate { AbrirGrande(); });
+            pantalla.SetBounds(644, 474, 244, 36);
+            pantalla.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
 
             Titulo("Programas abiertos (marca los que quieres cerrar)", 404, 44);
             programas.SetBounds(404, 64, 484, 368);
@@ -74,7 +97,7 @@ namespace SoloJuego
             actualizar = Boton("Actualizar lista", 758, 438, 130, delegate { CargarProgramas(); });
             actualizar.Anchor = AnchorStyles.Top | AnchorStyles.Right;
 
-            jugar = Boton("▶  Jugar", 12, 498, 200, Jugar);
+            jugar = Boton("▶  Jugar", 12, 498, 200, delegate { Jugar(juegos.SelectedItem as string, this); });
             activar = Boton("Activar modo juego", 220, 498, 200, delegate { vigilado = null; Activar(CerrarExplorador); });
             restaurar = Boton("Restaurar todo", 428, 498, 200, delegate { Restaurar(true); });
             jugar.Height = activar.Height = restaurar.Height = 36;
@@ -91,6 +114,11 @@ namespace SoloJuego
             foreach (string j in ajustes.Juegos) juegos.Items.Add(j);
             if (juegos.Items.Count > 0) juegos.SelectedIndex = 0;
 
+            foreach (CheckBox c in new CheckBox[] { plan, prioridad, automatico, explorador, completa })
+                c.CheckedChanged += delegate { LeerOpciones(); };
+            servicios.ItemCheck += delegate { if (IsHandleCreated) BeginInvoke((Action)LeerOpciones); };
+            Activated += delegate { if (!ocupado) RevisarPlan(); };
+
             reloj.Interval = 3000;
             reloj.Tick += Vigilar;
 
@@ -104,6 +132,8 @@ namespace SoloJuego
                     Anotar("La última vez no se restauró. Restaurando…");
                     Restaurar(false);
                 }
+                RevisarPlan();
+                if (ajustes.Completa) BeginInvoke((Action)AbrirGrande);
             };
             FormClosing += AlCerrar;
         }
@@ -138,6 +168,8 @@ namespace SoloJuego
             if (IsDisposed) return;
             if (InvokeRequired) { BeginInvoke((Action)(() => Anotar(texto))); return; }
             registro.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  " + texto + Environment.NewLine);
+            UltimoMensaje = texto;
+            if (Cambio != null) Cambio();
         }
 
         void Pintar()
@@ -148,6 +180,7 @@ namespace SoloJuego
             jugar.Enabled = !ocupado && juegos.Items.Count > 0;
             activar.Enabled = !ocupado && !activo;
             restaurar.Enabled = !ocupado && activo;
+            if (Cambio != null) Cambio();
         }
 
         void CargarProgramas()
@@ -181,6 +214,7 @@ namespace SoloJuego
             ajustes.Prioridad = prioridad.Checked;
             ajustes.Automatico = automatico.Checked;
             ajustes.Explorador = explorador.Checked;
+            ajustes.Completa = completa.Checked;
             ajustes.Servicios.Clear();
             for (int i = 0; i < servicios.Items.Count; i++)
                 if (servicios.GetItemChecked(i)) ajustes.Servicios.Add(Nucleo.ServiciosDisponibles[i][0]);
@@ -188,25 +222,91 @@ namespace SoloJuego
             ajustes.Guardar();
         }
 
-        void AgregarJuego(object s, EventArgs e)
+        // Si el plan máximo ya está puesto, la opción no hace falta.
+        void RevisarPlan()
+        {
+            if (!Nucleo.HayEstado) plan.Visible = !Nucleo.PlanMaximoActivo();
+        }
+
+        void AbrirGrande()
+        {
+            if (grande != null) return;
+            DialogResult r;
+            using (grande = new Grande(this))
+            {
+                Hide();
+                r = grande.ShowDialog();
+            }
+            grande = null;
+            Show();
+            Activate();
+            if (r == DialogResult.Retry) Anotar("Cambia lo que quieras y pulsa «Pantalla completa» para volver.");
+        }
+
+        public string AgregarJuego(IWin32Window padre)
         {
             using (OpenFileDialog d = new OpenFileDialog { Filter = "Juegos (*.exe;*.bat;*.cmd)|*.exe;*.bat;*.cmd", Title = "Elige el .exe o .bat del juego" })
             {
-                if (d.ShowDialog(this) != DialogResult.OK) return;
-                if (!juegos.Items.Contains(d.FileName)) juegos.Items.Add(d.FileName);
-                juegos.SelectedItem = d.FileName;
+                if (d.ShowDialog(padre) != DialogResult.OK) return null;
+                string juego = d.FileName;
+                string nombre = Pregunta.Nombre(padre, Caratulas.NombreSugerido(juego));
+                if (nombre == null) return null;
+                if (!juegos.Items.Contains(juego)) juegos.Items.Add(juego);
+                juegos.SelectedItem = juego;
+                ajustes.Nombres[juego] = nombre;
                 LeerOpciones();
                 Pintar();
+                BuscarCaratula(juego);
+                return juego;
             }
         }
 
-        void QuitarJuego(object s, EventArgs e)
+        // La descarga va aparte para no congelar la pantalla.
+        void BuscarCaratula(string juego)
         {
-            if (juegos.SelectedItem == null) return;
-            juegos.Items.Remove(juegos.SelectedItem);
+            string nombre = NombreDe(juego);
+            Anotar("Buscando carátula de " + nombre + "…");
+            BackgroundWorker w = new BackgroundWorker();
+            w.DoWork += (s, e) => { e.Result = Caratulas.Descargar(juego, nombre); };
+            w.RunWorkerCompleted += (s, e) =>
+            {
+                bool bien = e.Error == null && (bool)e.Result;
+                Anotar(bien ? "Carátula lista: " + nombre : "Sin carátula para " + nombre + ". Cambia el nombre o elige una imagen.");
+                if (grande != null) grande.Recargar(juego);
+            };
+            w.RunWorkerAsync();
+        }
+
+        public void Renombrar(string juego, IWin32Window padre)
+        {
+            string nombre = Pregunta.Nombre(padre, NombreDe(juego));
+            if (nombre == null) return;
+            ajustes.Nombres[juego] = nombre;
+            ajustes.Guardar();
+            BuscarCaratula(juego);
+        }
+
+        public void ElegirImagen(string juego, IWin32Window padre)
+        {
+            using (OpenFileDialog d = new OpenFileDialog { Filter = "Imágenes (*.jpg;*.jpeg;*.png;*.bmp)|*.jpg;*.jpeg;*.png;*.bmp" })
+            {
+                if (d.ShowDialog(padre) != DialogResult.OK) return;
+                try { Caratulas.Poner(juego, File.ReadAllBytes(d.FileName)); }
+                catch (Exception ex) { Anotar("No se pudo usar la imagen: " + ex.Message); }
+                if (grande != null) grande.Recargar(juego);
+            }
+        }
+
+        public void Quitar(string juego)
+        {
+            juegos.Items.Remove(juego);
+            ajustes.Nombres.Remove(juego);
+            Caratulas.Borrar(juego);
             LeerOpciones();
             Pintar();
         }
+
+        public void RestaurarAMano() { Restaurar(true); }
 
         void EnSegundoPlano(Action trabajo, Action despues)
         {
@@ -254,11 +354,12 @@ namespace SoloJuego
             EnSegundoPlano(() => Nucleo.Restaurar(Anotar), null);
         }
 
-        void Jugar(object s, EventArgs e)
+        public void Jugar(string juego, IWin32Window padre)
         {
-            string juego = juegos.SelectedItem as string;
-            if (juego == null) { MessageBox.Show(this, "Selecciona un juego de la lista."); return; }
-            if (!File.Exists(juego)) { MessageBox.Show(this, "No se encuentra el archivo del juego."); return; }
+            if (ocupado) return;
+            if (juego == null) { MessageBox.Show(padre, "Selecciona un juego de la lista."); return; }
+            if (!File.Exists(juego)) { MessageBox.Show(padre, "No se encuentra el archivo del juego."); return; }
+            juegos.SelectedItem = juego;
             Action abrir = () =>
             {
                 ignorados.Remove(juego);

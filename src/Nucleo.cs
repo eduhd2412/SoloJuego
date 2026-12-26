@@ -26,7 +26,8 @@ namespace SoloJuego
         public HashSet<string> Cerrar = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> NoCerrar = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> Servicios = new HashSet<string>(Nucleo.ServiciosPorDefecto, StringComparer.OrdinalIgnoreCase);
-        public bool Plan = true, Prioridad = true, Automatico = true, Explorador = true;
+        public bool Plan = true, Prioridad = true, Automatico = true, Explorador = true, Completa = true;
+        public Dictionary<string, string> Nombres = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         static string Ruta { get { return Path.Combine(Nucleo.Carpeta, "ajustes.txt"); } }
 
@@ -55,6 +56,9 @@ namespace SoloJuego
                 else if (clave == "prioridad") a.Prioridad = valor == "1";
                 else if (clave == "automatico") a.Automatico = valor == "1";
                 else if (clave == "explorador") a.Explorador = valor == "1";
+                else if (clave == "completa") a.Completa = valor == "1";
+                else if (clave == "nombre" && valor.IndexOf('|') > 0)
+                    a.Nombres[valor.Substring(0, valor.IndexOf('|'))] = valor.Substring(valor.IndexOf('|') + 1);
             }
             return a;
         }
@@ -70,6 +74,8 @@ namespace SoloJuego
             l.Add("prioridad|" + (Prioridad ? "1" : "0"));
             l.Add("automatico|" + (Automatico ? "1" : "0"));
             l.Add("explorador|" + (Explorador ? "1" : "0"));
+            l.Add("completa|" + (Completa ? "1" : "0"));
+            foreach (KeyValuePair<string, string> x in Nombres) l.Add("nombre|" + x.Key + "|" + x.Value);
             Directory.CreateDirectory(Nucleo.Carpeta);
             File.WriteAllLines(Ruta, l.ToArray(), Encoding.UTF8);
         }
@@ -88,6 +94,19 @@ namespace SoloJuego
         const string PlanMaximoBase = "e9a42b02-d5df-448d-aa00-03f14749eb61"; // Máximo rendimiento de Windows
         const string PlanPerfilRX570 = "7a1c5e70-5700-4c0d-9e0a-000000000570"; // el que crea PerfilRX570.ps1
         const string PlanSoloJuego = "7a1c5e70-5700-4c0d-9e0a-0000000501e0";
+
+        // ¿Ya está puesto un plan de máximo rendimiento?
+        public static bool PlanMaximoActivo()
+        {
+            try
+            {
+                string s = Ejecutar("powercfg.exe", "/getactivescheme").ToLowerInvariant();
+                // El nombre puede llegar con los acentos mal codificados: se busca sin la primera sílaba.
+                return s.Contains(PlanPerfilRX570) || s.Contains(PlanSoloJuego) || s.Contains(PlanMaximoBase)
+                    || s.Contains("ximo rendimiento") || s.Contains("ltimate performance");
+            }
+            catch { return false; }
+        }
 
         // Usa el plan del perfil RX570 si existe; si no, crea (una sola vez) uno de máximo rendimiento.
         static void PonerMaximoRendimiento(Action<string> log)
@@ -352,7 +371,7 @@ namespace SoloJuego
             }
             catch (Exception e) { log("Aviso: no se creó la restauración al iniciar sesión (" + e.Message + ")"); }
 
-            if (a.Plan)
+            if (a.Plan && !PlanMaximoActivo())
             {
                 try
                 {

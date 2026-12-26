@@ -1,4 +1,4 @@
-# Solo Juego 0.4
+# Solo Juego 0.5
 
 ![Solo Juego](img/splash.png)
 
@@ -17,6 +17,11 @@ Cierra lo que no hace falta mientras juegas y lo devuelve al terminar. Gratis, s
 
 ## Juegos con .bat
 El juego se da por abierto mientras la consola del `.bat` siga abierta o esté en marcha algún `.exe` que el `.bat` mencione (también `java` y `javaw`). Si el `.bat` abre el juego de forma indirecta (por ejemplo, con un enlace de Steam) y se cierra enseguida, agrega también el `.exe` del juego.
+
+## Pantalla completa
+Muestra tus juegos como carátulas. La casilla **+** agrega un juego. Al elegir una carátula se aplican los ajustes solos, se abre el juego y al cerrarlo se restaura todo. El **engranaje** abre los ajustes. Con el clic derecho (o **X** en el mando) se cambia el nombre o la imagen.
+
+Las carátulas se buscan en la tienda de Steam: para eso se envía a Steam **el nombre del juego**. Se guardan en tu PC.
 
 ## Qué hace
 - Cambia al plan de máximo rendimiento (el del perfil RX570 si ya lo tienes) y al terminar vuelve al que usabas.
