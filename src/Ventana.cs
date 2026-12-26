@@ -33,7 +33,7 @@ namespace SoloJuego
 
         public Ventana()
         {
-            Text = "Solo Juego 0.2";
+            Text = "Solo Juego 0.2.1";
             ClientSize = new Size(900, 620);
             MinimumSize = new Size(916, 659);
             Font = new Font("Segoe UI", 9F);

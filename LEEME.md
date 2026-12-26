@@ -1,4 +1,4 @@
-# Solo Juego 0.2 (versión de prueba)
+# Solo Juego 0.2.1 (versión de prueba)
 
 Cierra lo que no hace falta mientras juegas y lo devuelve al terminar. Gratis, sin publicidad y sin recolectar datos.
 

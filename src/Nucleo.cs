@@ -103,7 +103,7 @@ namespace SoloJuego
 
         // Nunca aparecen en la lista: sistema, video, audio, antivirus, anticheat y lanzadores de juegos.
         static readonly string[] Protegidos = {
-            "SoloJuego", "explorer", "dwm", "csrss", "winlogon", "wininit", "services", "lsass", "svchost",
+            "SoloJuego", "FxSound", "explorer", "dwm", "csrss", "winlogon", "wininit", "services", "lsass", "svchost",
             "smss", "fontdrvhost", "sihost", "ctfmon", "taskhostw", "conhost", "audiodg", "RuntimeBroker",
             "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "TextInputHost", "ApplicationFrameHost",
             "RadeonSoftware", "AMDRSServ", "amddvr", "amdow", "atiesrxx", "atieclxx", "cncmd", "MSIAfterburner",
@@ -184,7 +184,7 @@ namespace SoloJuego
             {
                 foreach (string cruda in File.ReadAllLines(rutaJuego, Encoding.Default))
                 {
-                    string l = cruda.Trim().TrimStart('@');
+                    string l = cruda.Trim().TrimStart(new char[] { '@' });
                     if (l.StartsWith("::") || l.StartsWith("rem ", StringComparison.OrdinalIgnoreCase)) continue;
                     foreach (Match m in Regex.Matches(l, "\"([^\"]*?\\.exe)\"", RegexOptions.IgnoreCase))
                         nombres.Add(m.Groups[1].Value);
