@@ -16,18 +16,27 @@ namespace SoloJuego
         static readonly Color Cian = Color.FromArgb(0, 229, 255), Rosa = Color.FromArgb(255, 46, 136), Noche = Color.FromArgb(9, 10, 24);
 
         readonly Ventana motor;
-        readonly Dictionary<string, Bitmap> caratulas = new Dictionary<string, Bitmap>();
+        // Todo lo pesado se dibuja una vez y se guarda; en cada cuadro solo se copia.
+        class Tarjeta { public Bitmap Normal, Grande; }
+        readonly Dictionary<string, Tarjeta> tarjetasHechas = new Dictionary<string, Tarjeta>();
         readonly System.Windows.Forms.Timer reloj = new System.Windows.Forms.Timer();
-        readonly float[,] particulas = new float[70, 4]; // x, y, velocidad, tamaño
+        readonly System.Diagnostics.Stopwatch crono = System.Diagnostics.Stopwatch.StartNew();
+        readonly float[,] particulas = new float[40, 4]; // x, y, velocidad, tamaño
         readonly Image logo;
-        Bitmap fondo, fondoAntes;
+        IList<string> juegos;
+        Bitmap fondo;
         string fondoDe = "?";
-        float pos, mezcla = 1, entrada, t, aviso;
+        float pos, entrada, t, aviso, ultimo;
         string textoAviso = "";
-        int elegido, repeticion;
+        int elegido;
         ushort botonesAntes;
+        float repetir;
         Rectangle engranaje, salir, restaurar, jugar;
         readonly List<KeyValuePair<int, Rectangle>> tarjetas = new List<KeyValuePair<int, Rectangle>>();
+        // Arrastre con el ratón
+        bool pulsado, arrastrando;
+        int inicioX, ultimoX;
+        float inicioPos, velocidad, ultimoMovimiento;
 
         public Grande(Ventana motor)
         {
@@ -45,12 +54,13 @@ namespace SoloJuego
             {
                 particulas[i, 0] = (float)azar.NextDouble();
                 particulas[i, 1] = (float)azar.NextDouble();
-                particulas[i, 2] = .0008f + (float)azar.NextDouble() * .0022f;
-                particulas[i, 3] = 1.5f + (float)azar.NextDouble() * 3;
+                particulas[i, 2] = .025f + (float)azar.NextDouble() * .06f;
+                particulas[i, 3] = 2 + (float)azar.NextDouble() * 2;
             }
             var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png");
             if (s != null) logo = Image.FromStream(s);
-            reloj.Interval = 33;
+            juegos = motor.Juegos;
+            reloj.Interval = 15;
             reloj.Tick += delegate { Paso(); };
             reloj.Start();
             motor.Cambio += Repintar;
@@ -60,20 +70,26 @@ namespace SoloJuego
         {
             reloj.Dispose();
             motor.Cambio -= Repintar;
-            foreach (Bitmap b in caratulas.Values) if (b != null) b.Dispose();
+            foreach (Tarjeta c in tarjetasHechas.Values) Soltar(c);
             if (fondo != null) fondo.Dispose();
-            if (fondoAntes != null) fondoAntes.Dispose();
             if (logo != null) logo.Dispose();
             base.OnFormClosed(e);
         }
 
-        void Repintar() { if (!IsDisposed) Invalidate(); }
+        static void Soltar(Tarjeta c) { c.Normal.Dispose(); c.Grande.Dispose(); }
+
+        void Repintar()
+        {
+            if (IsDisposed) return;
+            juegos = motor.Juegos;
+            Invalidate();
+        }
 
         public void Recargar(string juego)
         {
-            Bitmap b;
-            if (caratulas.TryGetValue(juego, out b) && b != null) b.Dispose();
-            caratulas.Remove(juego);
+            Tarjeta c;
+            if (tarjetasHechas.TryGetValue(juego, out c)) { Soltar(c); tarjetasHechas.Remove(juego); }
+            juegos = motor.Juegos;
             fondoDe = "?";
             Invalidate();
         }
@@ -81,54 +97,111 @@ namespace SoloJuego
         float E { get { return Math.Max(0.6f, ClientSize.Height / 900f); } }
         int Ancho { get { return (int)(230 * E); } }
         int Alto { get { return (int)(345 * E); } }
-        int Total { get { return motor.Juegos.Count + 1; } } // el último es el «+»
+        int Total { get { return juegos.Count + 1; } } // el último es el «+»
         Font Letra(float tam, FontStyle estilo) { return new Font("Segoe UI", tam * E, estilo, GraphicsUnit.Pixel); }
 
         // ---------- Animación ----------
         void Paso()
         {
-            LeerMando();
+            float ahora = (float)crono.Elapsed.TotalSeconds, dt = Math.Min(.05f, ahora - ultimo);
+            ultimo = ahora;
+            LeerMando(ahora);
             // Con el juego delante no se dibuja nada: no se le quita rendimiento.
             if (motor.Activo && Form.ActiveForm != this) return;
-            t += .033f;
-            pos += (elegido - pos) * .22f;
-            mezcla = Math.Min(1, mezcla + .08f);
-            entrada = Math.Min(1, entrada + .045f);
-            if (aviso > 0) aviso -= .033f;
+            t += dt;
+            if (!arrastrando)
+            {
+                pos += (elegido - pos) * (1 - (float)Math.Exp(-12 * dt));
+                if (Math.Abs(elegido - pos) < .002f) pos = elegido;
+            }
+            entrada = Math.Min(1, entrada + dt * 1.8f);
+            if (aviso > 0) aviso -= dt;
             for (int i = 0; i < particulas.GetLength(0); i++)
             {
-                particulas[i, 1] -= particulas[i, 2];
+                particulas[i, 1] -= particulas[i, 2] * dt;
                 if (particulas[i, 1] < 0) particulas[i, 1] += 1;
             }
             Invalidate();
         }
 
         // ---------- Imágenes ----------
-        // La carátula ya ajustada al tamaño de la tarjeta. Las horizontales se muestran completas.
-        Bitmap Caratula(string juego)
+        static Bitmap Lienzo(int ancho, int alto) { return new Bitmap(ancho, alto, PixelFormat.Format32bppPArgb); }
+
+        // Margen alrededor de la tarjeta elegida para su resplandor.
+        int Margen { get { return (int)(24 * E); } }
+
+        Tarjeta Hacer(string juego)
         {
-            Bitmap b;
-            if (caratulas.TryGetValue(juego, out b)) return b;
-            using (Image original = Caratulas.Cargar(juego))
+            Tarjeta c;
+            if (tarjetasHechas.TryGetValue(juego, out c)) return c;
+            int w = (int)(Ancho * 1.24f), h = (int)(Alto * 1.24f), m = Margen;
+            using (Bitmap cara = Lienzo(w, h))
             {
-                if (original != null)
+                using (Graphics g = Graphics.FromImage(cara)) Cara(g, juego, new Rectangle(0, 0, w, h));
+                c = new Tarjeta { Grande = Lienzo(w + 2 * m, h + 2 * m), Normal = Lienzo(Ancho, Alto) };
+                for (int k = 0; k < 2; k++)
                 {
-                    b = new Bitmap((int)(Ancho * 1.3f), (int)(Alto * 1.3f), PixelFormat.Format32bppPArgb);
-                    using (Graphics g = Graphics.FromImage(b))
+                    bool viva = k == 0;
+                    using (Graphics g = Graphics.FromImage(viva ? c.Grande : c.Normal))
                     {
+                        g.SmoothingMode = SmoothingMode.AntiAlias;
                         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        Rectangle todo = new Rectangle(0, 0, b.Width, b.Height);
-                        Llenar(g, original, todo);
-                        if (original.Width > original.Height)
+                        RectangleF r = viva ? new RectangleF(m, m, w, h) : new RectangleF(1, 1, Ancho - 2, Alto - 2);
+                        using (GraphicsPath borde = Redondo(r, 14 * E))
+                        using (TextureBrush textura = new TextureBrush(cara, WrapMode.Clamp))
                         {
-                            using (Brush sombra = new SolidBrush(Color.FromArgb(170, Noche))) g.FillRectangle(sombra, todo);
-                            int alto = original.Height * b.Width / original.Width;
-                            g.DrawImage(original, 0, (b.Height - alto) / 2, b.Width, alto);
+                            if (viva)
+                                for (int n = 3; n >= 1; n--)
+                                    using (Pen p = new Pen(Color.FromArgb(40, Cian), n * 7 * E)) g.DrawPath(p, borde);
+                            textura.TranslateTransform(r.X, r.Y);
+                            textura.ScaleTransform(r.Width / w, r.Height / h);
+                            g.FillPath(textura, borde);
+                            if (!viva)
+                                using (Brush sombra = new SolidBrush(Color.FromArgb(110, Noche))) g.FillPath(sombra, borde);
+                            using (Pen p = new Pen(viva ? Cian : Color.FromArgb(60, Color.White), (viva ? 4 : 1.5f) * E)) g.DrawPath(p, borde);
                         }
                     }
                 }
             }
-            return caratulas[juego] = b;
+            return tarjetasHechas[juego] = c;
+        }
+
+        // El contenido de una tarjeta; juego vacío es la casilla «+».
+        void Cara(Graphics g, string juego, Rectangle r)
+        {
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.TextRenderingHint = TextRenderingHint.AntiAlias;
+            using (Image img = juego.Length == 0 ? null : Caratulas.Cargar(juego))
+            {
+                if (img != null)
+                {
+                    Llenar(g, img, r);
+                    if (img.Width > img.Height) // las horizontales se muestran completas
+                    {
+                        using (Brush sombra = new SolidBrush(Color.FromArgb(170, Noche))) g.FillRectangle(sombra, r);
+                        int alto = img.Height * r.Width / img.Width;
+                        g.DrawImage(img, 0, (r.Height - alto) / 2, r.Width, alto);
+                    }
+                    return;
+                }
+            }
+            string n = juego.Length == 0 ? "+" : motor.NombreDe(juego);
+            using (StringFormat centro = Centrado())
+            using (Font nombre = Letra(27, FontStyle.Bold))
+            using (Font gigante = Letra(juego.Length == 0 ? 160 : 110, FontStyle.Bold))
+            using (Brush fondoTarjeta = new LinearGradientBrush(r, juego.Length == 0 ? Color.FromArgb(40, 46, 90) : ColorDe(n, 190), Noche, 70f))
+            using (Brush tenue = new SolidBrush(Color.FromArgb(juego.Length == 0 ? 255 : 70, Color.White)))
+            {
+                g.FillRectangle(fondoTarjeta, r);
+                g.DrawString(n.Substring(0, 1).ToUpper(), gigante, tenue, new RectangleF(r.X, r.Y, r.Width, r.Height * .6f), centro);
+                g.DrawString(juego.Length == 0 ? "AGREGAR JUEGO" : n.ToUpper(), nombre, Brushes.White,
+                    new RectangleF(r.X + 10, r.Y + r.Height * .55f, r.Width - 20, r.Height * .4f), centro);
+            }
+        }
+
+        static StringFormat Centrado()
+        {
+            return new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
         }
 
         static void Llenar(Graphics g, Image img, Rectangle r)
@@ -147,44 +220,58 @@ namespace SoloJuego
             return Color.FromArgb(b.R * brillo / 255, b.G * brillo / 255, b.B * brillo / 255);
         }
 
-        // Fondo: la carátula elegida muy desenfocada y oscurecida.
+        // Fondo fijo: carátula desenfocada, líneas de la rejilla, logo y ayuda de botones.
         void PrepararFondo()
         {
-            string juego = elegido < motor.Juegos.Count ? motor.Juegos[elegido] : "";
-            if (juego == fondoDe && fondo != null && fondo.Size == ClientSize) return;
+            bool quieto = !arrastrando && Math.Abs(elegido - pos) < .4f;
+            string juego = elegido < juegos.Count ? juegos[elegido] : "";
+            if (fondo != null && fondo.Size == ClientSize && (juego == fondoDe || !quieto)) return;
             fondoDe = juego;
-            if (fondoAntes != null) fondoAntes.Dispose();
-            fondoAntes = fondo;
-            mezcla = 0;
-            fondo = new Bitmap(ClientSize.Width, ClientSize.Height, PixelFormat.Format32bppPArgb);
-            Rectangle todo = new Rectangle(Point.Empty, ClientSize);
-            using (Graphics g = Graphics.FromImage(fondo))
+            if (fondo == null || fondo.Size != ClientSize)
             {
-                Bitmap c = juego.Length > 0 ? Caratula(juego) : null;
-                if (c != null)
+                if (fondo != null) fondo.Dispose();
+                fondo = Lienzo(ClientSize.Width, ClientSize.Height);
+            }
+            int W = ClientSize.Width, H = ClientSize.Height;
+            Rectangle todo = new Rectangle(0, 0, W, H);
+            using (Graphics g = Graphics.FromImage(fondo))
+            using (StringFormat centro = Centrado())
+            {
+                using (Image img = juego.Length == 0 ? null : Caratulas.Cargar(juego))
                 {
-                    using (Bitmap mini = new Bitmap(24, 14))
-                    {
-                        using (Graphics m = Graphics.FromImage(mini)) Llenar(m, c, new Rectangle(0, 0, 24, 14));
-                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    if (img != null)
+                        using (Bitmap mini = new Bitmap(24, 14))
                         using (Bitmap media = new Bitmap(192, 112))
                         {
+                            using (Graphics m = Graphics.FromImage(mini)) Llenar(m, img, new Rectangle(0, 0, 24, 14));
                             using (Graphics m = Graphics.FromImage(media))
                             {
                                 m.InterpolationMode = InterpolationMode.HighQualityBilinear;
                                 m.PixelOffsetMode = PixelOffsetMode.HighQuality;
                                 m.DrawImage(mini, 0, 0, 192, 112);
                             }
+                            g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                             g.DrawImage(media, todo);
                         }
-                    }
+                    else
+                        using (Brush d = new LinearGradientBrush(todo, ColorDe(juego, 110), Noche, 35f)) g.FillRectangle(d, todo);
                 }
-                else
-                    using (Brush d = new LinearGradientBrush(todo, ColorDe(juego, 110), Noche, 35f)) g.FillRectangle(d, todo);
-                using (Brush velo = new LinearGradientBrush(new Rectangle(0, -1, todo.Width, todo.Height + 2),
-                    Color.FromArgb(150, Noche), Color.FromArgb(245, Noche), 90f))
+                using (Brush velo = new LinearGradientBrush(new Rectangle(0, -1, W, H + 2), Color.FromArgb(150, Noche), Color.FromArgb(245, Noche), 90f))
                     g.FillRectangle(velo, todo);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAlias;
+                using (Pen p = new Pen(Color.FromArgb(48, Rosa), 1.5f * E))
+                    for (int i = -10; i <= 10; i++)
+                        g.DrawLine(p, W / 2f + i * W * .025f, H * .74f, W / 2f + i * W * .14f, H);
+                float x = 48 * E;
+                if (logo != null)
+                {
+                    g.DrawImage(logo, 36 * E, 14 * E, 118 * E * logo.Width / logo.Height, 118 * E);
+                    x = 36 * E + 118 * E * logo.Width / logo.Height + 16 * E;
+                }
+                using (Font titulo = Letra(34, FontStyle.Bold)) g.DrawString("SOLO JUEGO", titulo, Brushes.White, x, 40 * E);
+                Ayuda(g, H, centro);
             }
         }
 
@@ -208,28 +295,30 @@ namespace SoloJuego
             int W = ClientSize.Width, H = ClientSize.Height;
             elegido = Math.Max(0, Math.Min(elegido, Total - 1));
             PrepararFondo();
-            g.DrawImageUnscaled(mezcla < 1 && fondoAntes != null ? fondoAntes : fondo, 0, 0);
-            if (mezcla < 1 && fondoAntes != null)
-                using (ImageAttributes a = new ImageAttributes())
-                {
-                    a.SetColorMatrix(new ColorMatrix { Matrix33 = mezcla });
-                    g.DrawImage(fondo, new Rectangle(0, 0, W, H), 0, 0, W, H, GraphicsUnit.Pixel, a);
-                }
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.InterpolationMode = InterpolationMode.Bilinear;
+            g.DrawImageUnscaled(fondo, 0, 0);
             g.TextRenderingHint = TextRenderingHint.AntiAlias;
 
-            Suelo(g, W, H);
-            for (int i = 0; i < particulas.GetLength(0); i++)
-                using (Brush p = new SolidBrush(Color.FromArgb(90, i % 3 == 0 ? Rosa : Cian)))
-                    g.FillEllipse(p, particulas[i, 0] * W, particulas[i, 1] * H, particulas[i, 3] * E, particulas[i, 3] * E);
+            // Rejilla que avanza y partículas, sin suavizado: casi no cuestan.
+            float horizonte = H * .74f;
+            using (Pen p = new Pen(Color.FromArgb(48, Rosa), 1))
+                for (int i = 0; i < 9; i++)
+                {
+                    float k = (i + (t * .6f) % 1) / 9f;
+                    int y = (int)(horizonte + (H - horizonte) * k * k);
+                    g.DrawLine(p, 0, y, W, y);
+                }
+            using (Brush cian = new SolidBrush(Color.FromArgb(110, Cian)))
+            using (Brush rosa = new SolidBrush(Color.FromArgb(110, Rosa)))
+                for (int i = 0; i < particulas.GetLength(0); i++)
+                    g.FillRectangle(i % 3 == 0 ? rosa : cian, (int)(particulas[i, 0] * W), (int)(particulas[i, 1] * H),
+                        (int)particulas[i, 3], (int)particulas[i, 3]);
 
-            using (StringFormat centro = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
+            using (StringFormat centro = Centrado())
             {
-                Carrusel(g, W, centro);
+                Carrusel(g, W);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
                 Titulo(g, W, centro);
                 Barra(g, W, centro);
-                Ayuda(g, H, centro);
                 if (aviso > 0)
                     using (Brush velo = new SolidBrush(Color.FromArgb((int)(215 * Math.Min(1, aviso)), Noche)))
                     using (Pen aro = new Pen(Cian, 8 * E) { StartCap = LineCap.Round, EndCap = LineCap.Round })
@@ -242,109 +331,71 @@ namespace SoloJuego
             }
         }
 
-        // Rejilla de neón en perspectiva que avanza.
-        void Suelo(Graphics g, int W, int H)
-        {
-            float horizonte = H * .74f;
-            using (Pen p = new Pen(Color.FromArgb(48, Rosa), 1.5f * E))
-            {
-                for (int i = 0; i < 9; i++)
-                {
-                    float k = (i + (t * .6f) % 1) / 9f;
-                    float y = horizonte + (H - horizonte) * k * k;
-                    g.DrawLine(p, 0, y, W, y);
-                }
-                for (int i = -10; i <= 10; i++)
-                    g.DrawLine(p, W / 2f + i * W * .025f, horizonte, W / 2f + i * W * .14f, H);
-            }
-        }
+        float Separacion { get { return Ancho + 34 * E; } }
 
-        void Carrusel(Graphics g, int W, StringFormat centro)
+        void Carrusel(Graphics g, int W)
         {
             tarjetas.Clear();
             float medio = W / 2f, y = 170 * E, sube = 1 - (float)Math.Pow(1 - entrada, 3);
-            using (Font nombre = Letra(24, FontStyle.Bold))
-            using (Font inicial = Letra(90, FontStyle.Bold))
-            using (Font mas = Letra(130, FontStyle.Regular))
-                for (int i = 0; i < Total; i++)
+            g.InterpolationMode = InterpolationMode.Low;
+            g.PixelOffsetMode = PixelOffsetMode.HighSpeed;
+            for (int i = 0; i < Total; i++)
+            {
+                float d = i - pos, cerca = Math.Max(0, 1 - Math.Abs(d));
+                float x = medio + d * Separacion + Math.Max(-1, Math.Min(1, d)) * 34 * E;
+                float escala = 1 + .24f * cerca;
+                Rectangle r = new Rectangle((int)(x - Ancho * escala / 2), (int)(y + (1.24f - escala) * Alto / 2 + (1 - sube) * (120 + 40 * i % 200) * E),
+                    (int)(Ancho * escala), (int)(Alto * escala));
+                if (r.Right < 0 || r.Left > W) continue;
+                tarjetas.Add(new KeyValuePair<int, Rectangle>(i, r));
+                Tarjeta c = Hacer(i < juegos.Count ? juegos[i] : "");
+                if (cerca > .999f) g.DrawImageUnscaled(c.Grande, r.X - Margen, r.Y - Margen);
+                else if (cerca < .001f && r.Width == Ancho) g.DrawImageUnscaled(c.Normal, r.X, r.Y);
+                else if (cerca > .5f)
                 {
-                    float d = i - pos, cerca = Math.Max(0, 1 - Math.Abs(d));
-                    float escala = 1 + .24f * cerca;
-                    float x = medio + d * (Ancho + 34 * E) + Math.Max(-1, Math.Min(1, d)) * 34 * E;
-                    RectangleF r = new RectangleF(x - Ancho * escala / 2, y + (1.24f - escala) * Alto / 2 + (1 - sube) * (120 + 40 * i % 200) * E,
-                        Ancho * escala, Alto * escala);
-                    if (r.Right < 0 || r.Left > W) continue;
-                    tarjetas.Add(new KeyValuePair<int, Rectangle>(i, Rectangle.Round(r)));
-
-                    using (GraphicsPath borde = Redondo(r, 14 * E))
-                    {
-                        if (cerca > .5f) // resplandor que late
-                        {
-                            float late = .75f + .25f * (float)Math.Sin(t * 4);
-                            for (int n = 5; n >= 1; n--)
-                                using (Pen p = new Pen(Color.FromArgb((int)(34 * late * cerca), Cian), n * 7 * E)) g.DrawPath(p, borde);
-                        }
-                        string juego = i < motor.Juegos.Count ? motor.Juegos[i] : null;
-                        Bitmap c = juego == null ? null : Caratula(juego);
-                        GraphicsState antes = g.Save();
-                        g.SetClip(borde);
-                        if (c != null) g.DrawImage(c, r);
-                        else
-                        {
-                            string n = juego == null ? "+" : motor.NombreDe(juego);
-                            using (Brush b = new LinearGradientBrush(r, juego == null ? Color.FromArgb(40, 46, 90) : ColorDe(n, 190), Noche, 70f))
-                                g.FillRectangle(b, r);
-                            using (Pen raya = new Pen(Color.FromArgb(22, Color.White), 14 * E))
-                                for (float k = -r.Height; k < r.Width; k += 46 * E)
-                                    g.DrawLine(raya, r.X + k, r.Bottom, r.X + k + r.Height, r.Y);
-                            if (juego == null)
-                            {
-                                g.DrawString("+", mas, Brushes.White, new RectangleF(r.X, r.Y - 30 * E, r.Width, r.Height), centro);
-                                g.DrawString("AGREGAR JUEGO", nombre, Brushes.White, new RectangleF(r.X, r.Bottom - 90 * E, r.Width, 50 * E), centro);
-                            }
-                            else
-                            {
-                                using (Brush tenue = new SolidBrush(Color.FromArgb(70, Color.White)))
-                                    g.DrawString(n.Substring(0, 1).ToUpper(), inicial, tenue, new RectangleF(r.X, r.Y, r.Width, r.Height * .5f), centro);
-                                g.DrawString(n.ToUpper(), nombre, Brushes.White,
-                                    new RectangleF(r.X + 10 * E, r.Y + r.Height * .45f, r.Width - 20 * E, r.Height * .45f), centro);
-                            }
-                        }
-                        if (cerca < 1) // las no elegidas quedan en penumbra
-                            using (Brush sombra = new SolidBrush(Color.FromArgb((int)(110 * (1 - cerca)), Noche))) g.FillRectangle(sombra, r);
-                        g.Restore(antes);
-                        using (Pen p = new Pen(cerca > .5f ? Cian : Color.FromArgb(60, Color.White), (cerca > .5f ? 4 : 1.5f) * E)) g.DrawPath(p, borde);
-                    }
+                    float m = Margen * escala / 1.24f;
+                    g.DrawImage(c.Grande, r.X - m, r.Y - m, r.Width + 2 * m, r.Height + 2 * m);
                 }
+                else g.DrawImage(c.Normal, r);
+                if (cerca > .999f) // contorno que late
+                    using (GraphicsPath borde = Redondo(RectangleF.Inflate(r, 6 * E, 6 * E), 18 * E))
+                    using (Pen p = new Pen(Color.FromArgb((int)(90 + 80 * Math.Sin(t * 4)), Cian), 3 * E))
+                    {
+                        g.SmoothingMode = SmoothingMode.AntiAlias;
+                        g.DrawPath(p, borde);
+                        g.SmoothingMode = SmoothingMode.None;
+                    }
+            }
         }
 
         void Titulo(Graphics g, int W, StringFormat centro)
         {
-            float y = 170 * E + Alto * 1.24f + 22 * E;
-            bool agregar = elegido == motor.Juegos.Count;
+            float y = 170 * E + Alto * 1.24f + 26 * E;
+            bool agregar = elegido >= juegos.Count;
             using (Font grande = Letra(46, FontStyle.Bold))
-                g.DrawString(agregar ? "Agrega un juego" : motor.NombreDe(motor.Juegos[elegido]), grande, Brushes.White,
+                g.DrawString(agregar ? "Agrega un juego" : motor.NombreDe(juegos[elegido]), grande, Brushes.White,
                     new RectangleF(40 * E, y, W - 80 * E, 66 * E), centro);
-            jugar = Rectangle.Round(new RectangleF(W / 2f - 130 * E, y + 78 * E, 260 * E, 62 * E));
+            jugar = new Rectangle((int)(W / 2f - 130 * E), (int)(y + 78 * E), (int)(260 * E), (int)(62 * E));
             using (GraphicsPath p = Redondo(jugar, 30 * E))
-            using (Brush b = new LinearGradientBrush(jugar, Rosa, Color.FromArgb(140, 82, 255), 0f))
-            using (Font f = Letra(26, FontStyle.Bold))
+            using (Brush b = new SolidBrush(Color.FromArgb(214, 24, 110)))
+            using (Font f = Letra(28, FontStyle.Bold))
             {
                 g.FillPath(b, p);
-                g.DrawString(agregar ? "+  AGREGAR" : "▶  JUGAR", f, Brushes.White, jugar, centro);
+                float cx = jugar.X + 68 * E, cy = jugar.Y + jugar.Height / 2f;
+                if (!agregar)
+                    g.FillPolygon(Brushes.White, new PointF[] { new PointF(cx - 9 * E, cy - 12 * E), new PointF(cx + 12 * E, cy), new PointF(cx - 9 * E, cy + 12 * E) });
+                g.DrawString(agregar ? "AGREGAR" : "JUGAR", f, Brushes.White,
+                    new RectangleF(jugar.X + (agregar ? 0 : 36 * E), jugar.Y, jugar.Width - (agregar ? 0 : 36 * E), jugar.Height), centro);
             }
         }
 
         void Barra(Graphics g, int W, StringFormat centro)
         {
-            if (logo != null) g.DrawImage(logo, 36 * E, 14 * E, 118 * E * logo.Width / logo.Height, 118 * E);
-            using (Font titulo = Letra(34, FontStyle.Bold))
             using (Font chica = Letra(17, FontStyle.Regular))
             using (Brush gris = new SolidBrush(Color.FromArgb(175, 185, 220)))
             {
                 float x = logo == null ? 48 * E : 36 * E + 118 * E * logo.Width / logo.Height + 16 * E;
-                g.DrawString("SOLO JUEGO", titulo, Brushes.White, x, 40 * E);
-                g.DrawString(motor.Estado + "  ·  " + motor.UltimoMensaje, chica, gris, new RectangleF(x + 4 * E, 90 * E, W - x - 40 * E, 26 * E));
+                g.DrawString(motor.Estado + "  ·  " + motor.UltimoMensaje, chica, gris, x + 4 * E, 90 * E);
 
                 int lado = (int)(56 * E);
                 salir = new Rectangle(W - lado - (int)(40 * E), (int)(28 * E), lado, lado);
@@ -405,25 +456,26 @@ namespace SoloJuego
 
         void Aceptar()
         {
-            if (elegido == motor.Juegos.Count)
+            if (elegido == juegos.Count)
             {
                 string nuevo = motor.AgregarJuego(this);
-                if (nuevo != null) Elegir(motor.Juegos.IndexOf(nuevo));
+                juegos = motor.Juegos;
+                if (nuevo != null) Elegir(juegos.IndexOf(nuevo));
             }
             else
             {
                 if (aviso > 0) return;
-                textoAviso = "Preparando " + motor.NombreDe(motor.Juegos[elegido]) + "…";
+                textoAviso = "Preparando " + motor.NombreDe(juegos[elegido]) + "…";
                 aviso = 5;
-                motor.Jugar(motor.Juegos[elegido], this);
+                motor.Jugar(juegos[elegido], this);
             }
             Invalidate();
         }
 
         void Opciones(Point punto)
         {
-            if (elegido >= motor.Juegos.Count) return;
-            string juego = motor.Juegos[elegido];
+            if (elegido >= juegos.Count) return;
+            string juego = juegos[elegido];
             ContextMenuStrip m = new ContextMenuStrip();
             m.Items.Add("Jugar", null, delegate { Aceptar(); });
             m.Items.Add("Cambiar nombre y buscar carátula", null, delegate { motor.Renombrar(juego, this); });
@@ -435,17 +487,62 @@ namespace SoloJuego
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            if (salir.Contains(e.Location)) { Close(); return; }
-            if (engranaje.Contains(e.Location)) { Ajustar(); return; }
-            if (restaurar.Contains(e.Location)) { motor.RestaurarAMano(); return; }
-            if (jugar.Contains(e.Location)) { Aceptar(); return; }
+            if (e.Button == MouseButtons.Right)
+            {
+                foreach (var par in tarjetas)
+                    if (par.Value.Contains(e.Location)) { Elegir(par.Key); Opciones(e.Location); return; }
+                return;
+            }
+            if (e.Button != MouseButtons.Left) return;
+            pulsado = true;
+            arrastrando = false;
+            inicioX = ultimoX = e.X;
+            inicioPos = pos;
+            velocidad = 0;
+            ultimoMovimiento = (float)crono.Elapsed.TotalSeconds;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (!pulsado) return;
+            if (!arrastrando && Math.Abs(e.X - inicioX) < 10) return;
+            arrastrando = true;
+            float ahora = (float)crono.Elapsed.TotalSeconds, paso = Separacion * .75f; // un poco más rápido que la mano
+            velocidad = -(e.X - ultimoX) / paso / Math.Max(.008f, ahora - ultimoMovimiento);
+            ultimoX = e.X;
+            ultimoMovimiento = ahora;
+            pos = Math.Max(-.4f, Math.Min(Total - .6f, inicioPos - (e.X - inicioX) / paso));
+            elegido = Math.Max(0, Math.Min(Total - 1, (int)Math.Round(pos)));
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (!pulsado || e.Button != MouseButtons.Left) return;
+            pulsado = false;
+            if (arrastrando)
+            {
+                arrastrando = false;
+                // Al soltar con impulso sigue avanzando.
+                if ((float)crono.Elapsed.TotalSeconds - ultimoMovimiento < .12f)
+                    Elegir((int)Math.Round(pos + Math.Max(-4, Math.Min(4, velocidad * .18f))));
+                return;
+            }
+            Clic(e.Location);
+        }
+
+        void Clic(Point punto)
+        {
+            if (salir.Contains(punto)) { Close(); return; }
+            if (engranaje.Contains(punto)) { Ajustar(); return; }
+            if (restaurar.Contains(punto)) { motor.RestaurarAMano(); return; }
+            if (jugar.Contains(punto)) { Aceptar(); return; }
             foreach (var par in tarjetas)
             {
-                if (!par.Value.Contains(e.Location)) continue;
-                bool yaElegido = par.Key == elegido;
-                Elegir(par.Key);
-                if (e.Button == MouseButtons.Right) Opciones(e.Location);
-                else if (yaElegido) Aceptar();
+                if (!par.Value.Contains(punto)) continue;
+                if (par.Key == elegido) Aceptar();
+                else Elegir(par.Key);
                 return;
             }
         }
@@ -476,8 +573,9 @@ namespace SoloJuego
         struct Mando { public uint Paquete; public ushort Botones; public byte LT, RT; public short LX, LY, RX, RY; }
         [DllImport("xinput1_4.dll", EntryPoint = "XInputGetState")] static extern int EstadoMando(int n, out Mando m);
         bool sinXInput;
+        readonly float[] revisar = new float[4];
 
-        void LeerMando()
+        void LeerMando(float ahora)
         {
             if (sinXInput) return;
             ushort b = 0;
@@ -486,7 +584,8 @@ namespace SoloJuego
                 Mando m;
                 for (int n = 0; n < 4; n++)
                 {
-                    if (EstadoMando(n, out m) != 0) continue;
+                    if (ahora < revisar[n]) continue;
+                    if (EstadoMando(n, out m) != 0) { revisar[n] = ahora + 2; continue; }
                     b |= m.Botones;
                     if (m.LY > 20000) b |= 0x0001;
                     if (m.LY < -20000) b |= 0x0002;
@@ -497,8 +596,8 @@ namespace SoloJuego
             catch (DllNotFoundException) { sinXInput = true; return; }
             ushort nuevos = (ushort)(b & ~botonesAntes);
             // Al dejar pulsado izquierda o derecha, avanza solo.
-            if ((b & 0x000C) != 0 && b == botonesAntes) { if (++repeticion > 12) { nuevos |= (ushort)(b & 0x000C); repeticion = 8; } }
-            else repeticion = 0;
+            if ((nuevos & 0x000C) != 0) repetir = ahora + .4f;
+            else if ((b & 0x000C) != 0 && ahora > repetir) { nuevos |= (ushort)(b & 0x000C); repetir = ahora + .13f; }
             botonesAntes = b;
             // Mientras el juego está delante, el mando es del juego.
             if (Form.ActiveForm != this) return;

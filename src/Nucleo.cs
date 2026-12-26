@@ -241,21 +241,35 @@ namespace SoloJuego
                 .ToList();
         }
 
+        static List<string> consolas = new List<string>();
+        static DateTime consultadas;
+
         // ¿Hay una consola ejecutando este .bat?
         static bool ScriptEnMarcha(string ruta)
         {
-            try
+            List<string> lineas;
+            lock (NoSonJuego)
             {
-                using (ManagementObjectSearcher s = new ManagementObjectSearcher(
-                    "SELECT CommandLine FROM Win32_Process WHERE Name='cmd.exe'"))
-                    foreach (ManagementObject o in s.Get())
+                if ((DateTime.UtcNow - consultadas).TotalSeconds > 1)
+                {
+                    List<string> nuevas = new List<string>();
+                    try
                     {
-                        string linea = o["CommandLine"] as string;
-                        if (linea != null && linea.IndexOf(ruta, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+                        using (ManagementObjectSearcher s = new ManagementObjectSearcher(
+                            "SELECT CommandLine FROM Win32_Process WHERE Name='cmd.exe'"))
+                            foreach (ManagementObject o in s.Get())
+                            {
+                                string linea = o["CommandLine"] as string;
+                                if (linea != null) nuevas.Add(linea);
+                            }
                     }
+                    catch { }
+                    consolas = nuevas;
+                    consultadas = DateTime.UtcNow;
+                }
+                lineas = consolas;
             }
-            catch { }
-            return false;
+            return lineas.Any(l => l.IndexOf(ruta, StringComparison.OrdinalIgnoreCase) >= 0);
         }
 
         public static bool EstaAbierto(string rutaJuego)

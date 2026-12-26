@@ -51,7 +51,7 @@ namespace SoloJuego
 
         public Ventana()
         {
-            Text = "Solo Juego 0.6 · Edu Gaming";
+            Text = "Solo Juego 0.7 · Edu Gaming";
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             ClientSize = new Size(900, 644);
             MinimumSize = new Size(916, 683);
@@ -422,15 +422,33 @@ namespace SoloJuego
             limite = DateTime.Now.AddMinutes(3);
         }
 
+        bool mirando;
+
+        // Revisar procesos (sobre todo los .bat) tarda: se hace aparte para no trabar la pantalla.
         void Vigilar(object s, EventArgs e)
         {
-            if (ocupado) return;
-            ignorados.RemoveWhere(j => !Nucleo.EstaAbierto(j));
+            if (ocupado || mirando) return;
+            List<string> lista = juegos.Items.Cast<string>().ToList();
+            if (vigilado != null && !lista.Contains(vigilado)) lista.Add(vigilado);
+            mirando = true;
+            BackgroundWorker w = new BackgroundWorker();
+            w.DoWork += (a, b) => { b.Result = new HashSet<string>(lista.Where(j => Nucleo.EstaAbierto(j))); };
+            w.RunWorkerCompleted += (a, b) =>
+            {
+                mirando = false;
+                if (b.Error == null && !ocupado && !IsDisposed) Decidir((HashSet<string>)b.Result);
+            };
+            w.RunWorkerAsync();
+        }
+
+        void Decidir(HashSet<string> abiertos)
+        {
+            ignorados.RemoveWhere(j => !abiertos.Contains(j));
 
             if (!Nucleo.HayEstado)
             {
                 if (!automatico.Checked) return;
-                string abierto = juegos.Items.Cast<string>().FirstOrDefault(j => !ignorados.Contains(j) && Nucleo.EstaAbierto(j));
+                string abierto = juegos.Items.Cast<string>().FirstOrDefault(j => !ignorados.Contains(j) && abiertos.Contains(j));
                 if (abierto == null) return;
                 Anotar("Juego detectado: " + Path.GetFileName(abierto));
                 Activar(() => Vigilar(abierto));
@@ -438,7 +456,7 @@ namespace SoloJuego
             }
 
             if (vigilado == null) return;
-            if (Nucleo.EstaAbierto(vigilado))
+            if (abiertos.Contains(vigilado))
             {
                 visto = true;
                 ausente = 0;
