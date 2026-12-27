@@ -278,6 +278,33 @@ namespace SoloJuego
             return EsScript(rutaJuego) && ScriptEnMarcha(rutaJuego);
         }
 
+        // Algunos juegos abren otro .exe desde su propia carpeta y cierran el primero.
+        public static bool HayProcesoEnCarpeta(string rutaJuego)
+        {
+            if (EsScript(rutaJuego)) return false;
+            string carpeta = Path.GetDirectoryName(rutaJuego);
+            if (string.IsNullOrEmpty(carpeta) || carpeta == Path.GetPathRoot(rutaJuego)) return false;
+            carpeta = carpeta.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            int yo = Process.GetCurrentProcess().Id;
+            foreach (Process p in Process.GetProcesses())
+            {
+                if (p.Id == yo || NoSonJuego.Contains(p.ProcessName, StringComparer.OrdinalIgnoreCase)) continue;
+                string r = RutaDe(p);
+                if (r != null && r.StartsWith(carpeta, StringComparison.OrdinalIgnoreCase)
+                    && (Environment.OSVersion.Platform != PlatformID.Win32NT || TieneVentana(p))
+                    && p.ProcessName.IndexOf("crash", StringComparison.OrdinalIgnoreCase) < 0) return true;
+            }
+            return false;
+        }
+
+        // ¿Algún proceso del juego tiene ventana? Al cerrar, algunos dejan el proceso colgado sin ella.
+        public static bool TieneVentanaElJuego(string rutaJuego)
+        {
+            if (EsScript(rutaJuego) && NombresDe(rutaJuego).Count == 0) return true;
+            if (NombresDe(rutaJuego).Any(n => Process.GetProcessesByName(n).Any(p => TieneVentana(p)))) return true;
+            return HayProcesoEnCarpeta(rutaJuego); // ya solo cuenta los que tienen ventana
+        }
+
         public static void PonerPrioridad(string rutaJuego)
         {
             foreach (string nombre in NombresDe(rutaJuego))
@@ -347,11 +374,67 @@ namespace SoloJuego
             return true;
         }
 
+        // Roblox cambia de carpeta al actualizarse: se usa la versión más nueva que haya.
+        public static string RutaReal(string juego)
+        {
+            try
+            {
+                if (File.Exists(juego) || !Path.GetFileName(juego).Equals("RobloxPlayerBeta.exe", StringComparison.OrdinalIgnoreCase)) return juego;
+                string versiones = Path.GetDirectoryName(Path.GetDirectoryName(juego));
+                string nueva = Directory.GetDirectories(versiones, "version-*")
+                    .Select(d => Path.Combine(d, "RobloxPlayerBeta.exe")).Where(File.Exists)
+                    .OrderByDescending(f => File.GetLastWriteTimeUtc(f)).FirstOrDefault();
+                return nueva ?? juego;
+            }
+            catch (Exception) { return juego; }
+        }
+
         // Se abre a través del Explorador para que NO herede permisos de administrador.
         public static void Abrir(string ruta)
         {
             if (!DevolverEscritorio(t => { })) throw new Exception("El Explorador está cerrado.");
+            // Un .exe se abre desde su propia carpeta, como al hacer doble clic: muchos juegos lo necesitan.
+            if (ruta.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                try { AbrirEnSuCarpeta(ruta); return; }
+                catch (Exception) { } // si la tarea falla, se abre como antes
+            }
             Process.Start(new ProcessStartInfo("explorer.exe", "\"" + ruta + "\"") { UseShellExecute = false });
+        }
+
+        // Tarea temporal sin privilegios, que permite indicar la carpeta de trabajo.
+        static void AbrirEnSuCarpeta(string ruta)
+        {
+            string tarea = "SoloJuegoAbrir" + Guid.NewGuid().ToString("N").Substring(0, 8);
+            string xml = Path.Combine(Carpeta, tarea + ".xml");
+            Directory.CreateDirectory(Carpeta);
+            File.WriteAllText(xml, XmlTarea(ruta, Path.GetDirectoryName(ruta)), Encoding.Unicode);
+            try
+            {
+                Ejecutar("schtasks.exe", "/create /f /tn " + tarea + " /xml \"" + xml + "\"");
+                Ejecutar("schtasks.exe", "/run /tn " + tarea);
+                Thread.Sleep(2000);
+            }
+            finally
+            {
+                try { Ejecutar("schtasks.exe", "/delete /f /tn " + tarea); } catch { }
+                try { File.Delete(xml); } catch { }
+            }
+        }
+
+        public static string XmlTarea(string programa, string carpeta)
+        {
+            string usuario = System.Security.SecurityElement.Escape(Environment.UserDomainName + "\\" + Environment.UserName);
+            return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>" +
+                "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">" +
+                "<Principals><Principal id=\"u\"><UserId>" + usuario + "</UserId>" +
+                "<LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>" +
+                "<Settings><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>" +
+                "<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>" +
+                "<ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority></Settings>" +
+                "<Actions Context=\"u\"><Exec><Command>" + System.Security.SecurityElement.Escape(programa) +
+                "</Command><WorkingDirectory>" + System.Security.SecurityElement.Escape(carpeta) +
+                "</WorkingDirectory></Exec></Actions></Task>";
         }
 
         static string Ejecutar(string exe, string args)

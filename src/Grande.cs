@@ -65,6 +65,8 @@ namespace SoloJuego
             var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png");
             if (s != null) logo = Image.FromStream(s);
             juegos = motor.Juegos;
+            elegido = Math.Max(0, juegos.IndexOf(motor.Seleccionado));
+            pos = elegido;
             reloj.Interval = 15;
             reloj.Tick += delegate { Paso(); };
             reloj.Start();
@@ -148,6 +150,10 @@ namespace SoloJuego
         {
             base.OnShown(e);
             Encajar();
+            // Al volver de un juego, quedar delante.
+            TopMost = true;
+            TopMost = false;
+            Activate();
         }
 
         // Al cambiar el tamaño se vuelve a dibujar todo a la nueva medida.

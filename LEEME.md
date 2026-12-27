@@ -1,7 +1,7 @@
-# Solo Juego 1.0 · Guía de uso
+# Solo Juego 1.1.5 · Guía de uso
 
 ## Instalar
-1. Ejecuta `SoloJuego-Setup-1.0.exe` y acepta el permiso de administrador.
+1. Ejecuta `SoloJuego-Setup-1.1.5.exe` y acepta el permiso de administrador.
 2. Windows puede mostrar "Windows protegió su PC" porque el programa no está firmado.
 3. Para actualizar, cierra Solo Juego e instala encima: se conservan tus juegos y ajustes.
 

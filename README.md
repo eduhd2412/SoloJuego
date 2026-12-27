@@ -21,6 +21,22 @@ Para ayudar a la comunidad, sin fines comerciales. Nació de una idea de **Edu G
 ## Descargar
 **[Instalador 1.0](versiones/SoloJuego-Setup-1.0.exe)** · [Sin instalar (ZIP)](versiones/SoloJuego-1.0.zip) · [Guía de uso](LEEME.md)
 
+### Versión de prueba 1.1.5
+[Instalador 1.1.5](versiones/SoloJuego-Setup-1.1.5.exe) · [Sin instalar (ZIP)](versiones/SoloJuego-1.1.5.zip)
+
+Todavía **no está verificada por completo**. El código de `src` corresponde a esta versión.
+
+Cambios desde la 1.0:
+- Al jugar desde la pantalla completa queda un icono junto al reloj, y vuelve sola al cerrar el juego.
+- Los `.exe` se abren desde su propia carpeta y sin permisos de administrador.
+- Nueva detección del cierre del juego (otros procesos de su carpeta y procesos que quedan sin ventana).
+- Abrir Solo Juego otra vez trae de vuelta el que está oculto.
+- Roblox: nombre correcto y búsqueda de la versión más nueva tras actualizarse.
+- Carátula creada con el icono del juego cuando no está en Steam.
+- El registro se guarda en `%APPDATA%\SoloJuego\registro.txt`.
+
+**Falta comprobar:** que restaure siempre al cerrar el juego (con y sin cerrar el Explorador), que Metro Exodus abra desde Solo Juego, el icono junto al reloj y el cambio de versión de Roblox. Para probar, desmarca primero **cerrar el Explorador**. Si te quedas sin barra de tareas: `Ctrl+Shift+Esc` > Ejecutar nueva tarea > `explorer.exe`.
+
 ## Antes de usarlo
 - Para Windows 10 u 11 de 64 bits. Se ha probado en una sola PC con Windows 11.
 - Pide permiso de administrador y no está firmado, así que Windows puede mostrar un aviso. El código está en [`src`](src) y [`dx`](dx).

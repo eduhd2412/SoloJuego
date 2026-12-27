@@ -24,6 +24,7 @@ namespace SoloJuego
             get { return juegos.Items.Cast<string>().ToList().AsReadOnly(); }
         }
         public bool Activo { get { return Nucleo.HayEstado; } }
+        public string Seleccionado { get { return juegos.SelectedItem as string; } }
         public string Estado { get { return estado.Text; } }
 
         public string NombreDe(string juego)
@@ -43,15 +44,22 @@ namespace SoloJuego
         System.Windows.Forms.Timer reloj = new System.Windows.Forms.Timer();
 
         bool ocupado, cargando;
+        bool conVentana, tuvoVentana;
+        int sinVentana;
+        bool enBandeja;           // se salió de la pantalla completa para jugar
+        NotifyIcon bandeja = new NotifyIcon();
         string vigilado;          // juego que, al cerrarse, dispara la restauración
         bool visto;               // ya apareció el proceso del juego
         int ausente, presente;
         DateTime limite;
         HashSet<string> ignorados = new HashSet<string>(); // juegos abiertos cuando el usuario restauró a mano
 
+        public const string AvisoMostrar = "SoloJuego_mostrar";
+        readonly EventWaitHandle mostrar = new EventWaitHandle(false, EventResetMode.AutoReset, AvisoMostrar);
+
         public Ventana()
         {
-            Text = "Solo Juego 1.0 · Edu Gaming";
+            Text = "Solo Juego 1.1.5 · Edu Gaming";
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             ClientSize = new Size(900, 644);
             MinimumSize = new Size(916, 683);
@@ -123,11 +131,23 @@ namespace SoloJuego
             reintento.Tick += delegate { BuscarPendientes(); };
             reintento.Start();
 
+            ContextMenuStrip menu = new ContextMenuStrip();
+            menu.Items.Add("Abrir Solo Juego", null, delegate { Volver(); });
+            menu.Items.Add("Restaurar todo", null, delegate { Restaurar(true); });
+            bandeja.ContextMenuStrip = menu;
+            bandeja.Icon = Icon ?? SystemIcons.Application;
+            bandeja.Text = "Solo Juego: jugando";
+            bandeja.DoubleClick += delegate { Volver(); };
+
             reloj.Interval = 3000;
             reloj.Tick += Vigilar;
 
             Shown += delegate
             {
+                ThreadPool.RegisterWaitForSingleObject(mostrar, delegate
+                {
+                    if (!IsDisposed && IsHandleCreated) BeginInvoke((Action)Mostrar);
+                }, null, -1, false);
                 CargarProgramas();
                 reloj.Start();
                 Pintar();
@@ -172,6 +192,14 @@ namespace SoloJuego
         {
             if (IsDisposed) return;
             if (InvokeRequired) { BeginInvoke((Action)(() => Anotar(texto))); return; }
+            // Queda en disco para poder revisar qué pasó con un juego.
+            try
+            {
+                Directory.CreateDirectory(Nucleo.Carpeta);
+                File.AppendAllText(Path.Combine(Nucleo.Carpeta, "registro.txt"),
+                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + texto + Environment.NewLine);
+            }
+            catch (Exception) { }
             registro.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  " + texto + Environment.NewLine);
             UltimoMensaje = texto;
             if (Cambio != null) Cambio();
@@ -243,9 +271,38 @@ namespace SoloJuego
                 r = grande.ShowDialog();
             }
             grande = null;
+            if (r == DialogResult.Ignore)
+            {
+                enBandeja = true;
+                bandeja.Visible = true;
+                return;
+            }
             Show();
             Activate();
             if (r == DialogResult.Retry) Anotar("Cambia lo que quieras y pulsa «Pantalla completa» para volver.");
+        }
+
+        // Si el juego se lanzó desde la pantalla completa, se deja solo el icono junto al reloj.
+        void Guardarse()
+        {
+            if (grande != null) grande.DialogResult = DialogResult.Ignore;
+        }
+
+        // Vuelve a la pantalla completa, en el mismo juego.
+        void Volver()
+        {
+            if (!enBandeja || IsDisposed) return;
+            enBandeja = false;
+            bandeja.Visible = false;
+            AbrirGrande();
+        }
+
+        void Mostrar()
+        {
+            if (enBandeja) { Volver(); return; }
+            Form f = grande != null ? (Form)grande : this;
+            if (f.WindowState == FormWindowState.Minimized) f.WindowState = FormWindowState.Normal;
+            f.Activate();
         }
 
         public string AgregarJuego(IWin32Window padre)
@@ -395,20 +452,24 @@ namespace SoloJuego
                 foreach (string j in ajustes.Juegos)
                     if (Nucleo.EstaAbierto(j)) ignorados.Add(j);
             vigilado = null;
-            EnSegundoPlano(() => Nucleo.Restaurar(Anotar), null);
+            EnSegundoPlano(() => Nucleo.Restaurar(Anotar), () => BeginInvoke((Action)Volver));
         }
 
         public void Jugar(string juego, IWin32Window padre)
         {
             if (ocupado) return;
             if (juego == null) { MessageBox.Show(padre, "Selecciona un juego de la lista."); return; }
-            if (!File.Exists(juego)) { MessageBox.Show(padre, "No se encuentra el archivo del juego."); return; }
+            if (!File.Exists(Nucleo.RutaReal(juego))) { MessageBox.Show(padre, "No se encuentra el archivo del juego."); return; }
             juegos.SelectedItem = juego;
             Action abrir = () =>
             {
                 ignorados.Remove(juego);
                 Vigilar(juego);
-                if (!Nucleo.EstaAbierto(juego)) Nucleo.Abrir(juego);
+                if (!Nucleo.EstaAbierto(juego))
+                {
+                    Anotar("Abriendo: " + juego);
+                    Nucleo.Abrir(Nucleo.RutaReal(juego));
+                }
             };
             if (Nucleo.HayEstado) abrir(); else Activar(abrir);
         }
@@ -420,6 +481,9 @@ namespace SoloJuego
             ausente = 0;
             presente = 0;
             limite = DateTime.Now.AddMinutes(3);
+            tuvoVentana = false;
+            sinVentana = 0;
+            if (grande != null) BeginInvoke((Action)Guardarse);
         }
 
         bool mirando;
@@ -432,7 +496,10 @@ namespace SoloJuego
             if (vigilado != null && !lista.Contains(vigilado)) lista.Add(vigilado);
             mirando = true;
             BackgroundWorker w = new BackgroundWorker();
-            w.DoWork += (a, b) => { b.Result = new HashSet<string>(lista.Where(j => Nucleo.EstaAbierto(j))); };
+            string actual = vigilado;
+            w.DoWork += (a, b) => { b.Result = new HashSet<string>(lista.Where(j => Nucleo.EstaAbierto(j)
+                || (j == actual && Nucleo.HayProcesoEnCarpeta(j))));
+                conVentana = actual != null && Nucleo.TieneVentanaElJuego(actual); };
             w.RunWorkerCompleted += (a, b) =>
             {
                 mirando = false;
@@ -458,14 +525,22 @@ namespace SoloJuego
             if (vigilado == null) return;
             if (abiertos.Contains(vigilado))
             {
+                if (conVentana) { tuvoVentana = true; sinVentana = 0; }
+                else if (tuvoVentana && ++sinVentana >= 8)
+                {
+                    Anotar("Juego cerrado (quedó un proceso sin ventana).");
+                    ignorados.Add(vigilado);
+                    Restaurar(false);
+                    return;
+                }
                 visto = true;
                 ausente = 0;
                 if (prioridad.Checked) Nucleo.PonerPrioridad(vigilado);
                 // Unos 9 segundos con el juego en marcha antes de cerrar el Explorador.
                 if (++presente == 3) CerrarExplorador();
             }
-            // Se esperan unos 12 segundos: algunos juegos se reinician al arrancar.
-            else if (visto ? ++ausente >= 4 : DateTime.Now > limite)
+            // Se esperan unos 24 segundos: algunos juegos se reinician al arrancar.
+            else if (visto ? ++ausente >= 8 : DateTime.Now > limite)
             {
                 Anotar(visto ? "Juego cerrado." : "El juego no llegó a abrirse.");
                 Restaurar(false);
@@ -480,6 +555,8 @@ namespace SoloJuego
                 return;
             }
             reloj.Stop();
+            bandeja.Visible = false;
+            bandeja.Dispose();
             LeerOpciones();
             // Si Windows se está apagando, la tarea de inicio de sesión restaura después.
             if (Nucleo.HayEstado && e.CloseReason == CloseReason.UserClosing) Nucleo.Restaurar(Anotar);
@@ -534,7 +611,13 @@ namespace SoloJuego
             {
                 if (!nuevo)
                 {
-                    if (!restaurarSolo) MessageBox.Show("Solo Juego ya está abierto.");
+                    // Volver a abrirlo trae de vuelta el que está oculto junto al reloj.
+                    if (!restaurarSolo)
+                    {
+                        EventWaitHandle aviso;
+                        if (EventWaitHandle.TryOpenExisting(Ventana.AvisoMostrar, out aviso)) { aviso.Set(); aviso.Close(); }
+                        else MessageBox.Show("Solo Juego ya está abierto.");
+                    }
                     return;
                 }
                 if (restaurarSolo)

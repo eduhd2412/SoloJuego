@@ -2,6 +2,9 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 using System.IO;
 using System.Net;
 using System.Security.Cryptography;
@@ -49,6 +52,8 @@ namespace SoloJuego
         // Nombre propuesto: el de la carpeta del juego, sin las carpetas genéricas.
         public static string NombreSugerido(string juego)
         {
+            // Roblox vive en carpetas "version-xxxx" que no sirven como nombre.
+            if (Path.GetFileNameWithoutExtension(juego).StartsWith("RobloxPlayer", StringComparison.OrdinalIgnoreCase)) return "Roblox";
             DirectoryInfo d = new FileInfo(juego).Directory;
             while (d != null && d.Parent != null && Regex.IsMatch(d.Name, @"^(bin|bin64|x64|x86|win64|win32|binaries|retail|game|shipping)$", RegexOptions.IgnoreCase))
                 d = d.Parent;
@@ -75,7 +80,68 @@ namespace SoloJuego
             return d == null ? "" : Encoding.UTF8.GetString(d);
         }
 
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern uint PrivateExtractIcons(string archivo, int indice, int cx, int cy, IntPtr[] iconos, uint[] ids, uint cuantos, uint opciones);
+        [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icono);
+
+        // El icono del propio juego, lo más grande que tenga.
+        static Bitmap IconoDe(string programa)
+        {
+            try
+            {
+                IntPtr[] h = new IntPtr[1];
+                if (PrivateExtractIcons(programa, 0, 256, 256, h, new uint[1], 1, 0) == 1 && h[0] != IntPtr.Zero)
+                {
+                    try { using (Icon i = Icon.FromHandle(h[0])) return i.ToBitmap(); }
+                    finally { DestroyIcon(h[0]); }
+                }
+            }
+            catch (Exception) { }
+            try { using (Icon i = Icon.ExtractAssociatedIcon(programa)) return i.ToBitmap(); }
+            catch (Exception) { return null; }
+        }
+
+        // Para juegos que no están en Steam: carátula hecha en la PC con su icono y su nombre.
+        public static bool Crear(string juego, string nombre)
+        {
+            try
+            {
+                string programa = Nucleo.RutaReal(juego);
+                if (!programa.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return false;
+                using (Bitmap icono = IconoDe(programa))
+                {
+                    if (icono == null) return false;
+                    using (Bitmap b = new Bitmap(600, 900))
+                    using (Graphics g = Graphics.FromImage(b))
+                    using (LinearGradientBrush fondo = new LinearGradientBrush(new Rectangle(0, 0, 600, 900),
+                        Color.FromArgb(30, 34, 68), Color.FromArgb(9, 10, 24), LinearGradientMode.Vertical))
+                    using (Font letra = new Font("Segoe UI", 52F, FontStyle.Bold, GraphicsUnit.Pixel))
+                    using (StringFormat centro = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                    using (MemoryStream m = new MemoryStream())
+                    {
+                        g.FillRectangle(fondo, 0, 0, 600, 900);
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.DrawImage(icono, 140, 230, 320, 320);
+                        g.DrawString(nombre, letra, Brushes.White, new RectangleF(30, 620, 540, 200), centro);
+                        b.Save(m, ImageFormat.Png);
+                        Poner(juego, m.ToArray());
+                        return true;
+                    }
+                }
+            }
+            catch (Exception) { return false; }
+        }
+
         public static Resultado Descargar(string juego, string nombre)
+        {
+            // Roblox no está en Steam: buscarlo allí podría traer la imagen de otro juego.
+            if (Path.GetFileNameWithoutExtension(juego).StartsWith("RobloxPlayer", StringComparison.OrdinalIgnoreCase))
+                return Crear(juego, nombre) ? Resultado.Lista : Resultado.NoExiste;
+            Resultado r = DeSteam(juego, nombre);
+            return r == Resultado.NoExiste && Crear(juego, nombre) ? Resultado.Lista : r;
+        }
+
+        static Resultado DeSteam(string juego, string nombre)
         {
             try
             {
